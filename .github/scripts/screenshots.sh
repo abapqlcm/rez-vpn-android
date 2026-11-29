@@ -32,18 +32,41 @@ tap_desc "Routes"; shot 02_routes 3
 tap_desc "Activity"; shot 03_activity 3
 tap_desc "Settings"; shot 04_settings 3
 tap_desc "Home"; shot 05_home_again 3
-# import a test profile (TEST-NET address, never answers)
+# manual entry + subscription link (REZ styled), nothing is saved
+tap_desc "Routes"; sleep 2
+tap_desc "Add manually"; shot 05b_manual_entry 3
+adb shell input keyevent KEYCODE_BACK; sleep 2
+tap_desc "Subscription link"; shot 05c_subscription_link 2
+adb shell input keyevent KEYCODE_BACK; sleep 1
+tap_desc "Home"; sleep 1
+
+import_profile() {
+  adb push "$1" /data/local/tmp/p.sswan
+  adb shell run-as $PKG sh -c "'mkdir -p cache/qr && cp /data/local/tmp/p.sswan cache/qr/profile.sswan'" || \
+    adb shell "run-as $PKG sh -c 'mkdir -p cache/qr && cat > cache/qr/profile.sswan'" < "$1"
+  adb shell am start -W -a android.intent.action.VIEW -d content://$PKG.files/qr/profile.sswan -n $PKG/org.strongswan.android.ui.VpnProfileImportActivity
+}
+
+# 1) a profile like the user's (server given as an IP address, no location):
+#    the server is only looked up with GeoIP, never contacted
+cat > geo.sswan <<'J'
+{"uuid":"7d2e8a51-3c4b-4f6e-8a9d-0b1c2d3e4f50","name":"REZ VPN","type":"ikev2-eap","remote":{"addr":"13.49.94.28"},"local":{"eap_id":"rez"}}
+J
+import_profile geo.sswan
+shot 06_import_geoip 8
+tap_desc "Show password" ; sleep 1
+tap_desc "Import"
+sleep 3
+adb shell am start -W -n $PKG/org.strongswan.android.rez.RezActivity
+shot 06b_home_geoip_profile 5
+
+# 2) the test profile that is connected (TEST-NET address, never answers)
 cat > test.sswan <<'J'
 {"uuid":"3f1c6a7e-2b7d-4c8e-9a51-6d2f0b9e1a11","name":"REZ Stockholm (test)","type":"ikev2-eap","remote":{"addr":"192.0.2.1"},"local":{"eap_id":"test"}}
 J
-adb push test.sswan /data/local/tmp/test.sswan
-adb shell run-as $PKG sh -c "'mkdir -p cache/qr && cp /data/local/tmp/test.sswan cache/qr/profile.sswan'" || \
-  adb shell "run-as $PKG sh -c 'mkdir -p cache/qr && cat > cache/qr/profile.sswan'" < test.sswan
-adb shell run-as $PKG ls -la cache/qr
-adb shell am start -W -a android.intent.action.VIEW -d content://$PKG.files/qr/profile.sswan -n $PKG/org.strongswan.android.ui.VpnProfileImportActivity
-sleep 4
-shot 06_import 1
-tap_desc "Import" || tap_desc "IMPORT"
+import_profile test.sswan
+shot 06c_import_test 4
+tap_desc "Import"
 sleep 3
 adb shell am start -W -n $PKG/org.strongswan.android.rez.RezActivity
 shot 07_home_profile 4
@@ -62,10 +85,11 @@ tap_desc "OK" ; sleep 3
 tap_desc "Allow" || tap_desc "ALLOW" ; sleep 1
 shot 10_connecting 1
 shot 11_connecting_arc 3
-shot 12_connecting_later 5
+shot 11b_connecting_arc 1
+shot 12_connecting_later 4
 adb shell cmd statusbar expand-notifications ; shot 13_notification_connecting 2
 adb shell cmd statusbar collapse ; sleep 1
 # the TEST-NET address never answers: charon gives up after its retransmits
 shot 14_after_timeout 170
-adb logcat -d | grep -iE "rez|charon|AndroidRuntime" | tail -200 > shots/logcat.txt
+adb logcat -d | grep -iE "rez|charon|AndroidRuntime|GeoIp" | tail -300 > shots/logcat.txt
 exit 0

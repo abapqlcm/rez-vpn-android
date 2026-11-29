@@ -13,8 +13,14 @@ import org.json.JSONObject
 import org.strongswan.android.data.VpnProfile
 import java.util.Locale
 
-/** Geographic location of a VPN server */
-data class ServerLocation(val city: String, val country: String?, val lat: Double, val lon: Double)
+/** Geographic location of a VPN server ([countryOnly]: only the country is known, [city] is its name) */
+data class ServerLocation(
+    val city: String,
+    val country: String?,
+    val lat: Double,
+    val lon: Double,
+    val countryOnly: Boolean = false
+)
 
 /**
  * Remembers which profiles were imported (.sswan file, QR code or link) and
@@ -33,9 +39,10 @@ object ProfileLocations {
     val ORIGIN = ServerLocation("Tehran", "Iran", 35.69, 51.39)
 
     @JvmStatic
-    fun recordImport(context: Context, profile: VpnProfile, json: JSONObject?) {
+    @JvmOverloads
+    fun recordImport(context: Context, profile: VpnProfile, json: JSONObject?, resolved: ServerLocation? = null) {
         val uuid = profile.getUUID()?.toString() ?: return
-        val location = fromJson(json) ?: guess(profile.getName(), profile.getGateway())
+        val location = fromJson(json) ?: guess(profile.getName(), profile.getGateway()) ?: resolved
         val value = JSONObject()
         value.put("imported", true)
         if (location != null) {
@@ -43,6 +50,7 @@ object ProfileLocations {
             value.put("country", location.country ?: "")
             value.put("lat", location.lat)
             value.put("lon", location.lon)
+            value.put("countryOnly", location.countryOnly)
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(uuid, value.toString()).apply()
@@ -57,7 +65,7 @@ object ProfileLocations {
             val o = JSONObject(raw)
             if (!o.has("city")) null else ServerLocation(
                 o.getString("city"), o.optString("country").ifEmpty { null },
-                o.getDouble("lat"), o.getDouble("lon")
+                o.getDouble("lat"), o.getDouble("lon"), o.optBoolean("countryOnly", false)
             )
         } catch (e: Exception) {
             null
@@ -81,6 +89,11 @@ object ProfileLocations {
             null
         }
     }
+
+    /** location stored with the profile itself (.sswan "location" or a city name) */
+    @JvmStatic
+    fun fromProfile(json: JSONObject?, name: String?, gateway: String?): ServerLocation? =
+        fromJson(json) ?: guess(name, gateway)
 
     /** Match a known city name in the profile name or server host name */
     fun guess(name: String?, gateway: String?): ServerLocation? {

@@ -50,6 +50,8 @@ import org.strongswan.android.data.VpnProfileSource;
 import org.strongswan.android.data.VpnType;
 import org.strongswan.android.data.VpnType.VpnTypeFeature;
 import org.strongswan.android.logic.TrustedCertificateManager;
+import org.strongswan.android.rez.ui.ImportUiModel;
+import org.strongswan.android.rez.ui.RezImportUi;
 import org.strongswan.android.security.TrustedCertificateEntry;
 import org.strongswan.android.ui.widget.TextInputLayoutHelper;
 import org.strongswan.android.utils.Constants;
@@ -100,31 +102,16 @@ public class VpnProfileImportActivity extends AppCompatActivity
 	private TrustedCertificateEntry mCertEntry;
 	private TrustedCertificateEntry mUserCertEntry;
 	private String mUserCertLoading;
-	private boolean mHideImport;
-	private androidx.core.widget.ContentLoadingProgressBar mProgressBar;
-	private TextView mExistsWarning;
-	private TextView mSharedSecretWarning;
-	private ViewGroup mBasicDataGroup;
-	private TextView mName;
-	private TextView mGateway;
-	private TextView mSelectVpnType;
-	private ViewGroup mUsernamePassword;
-	private EditText mUsername;
-	private TextInputLayoutHelper mUsernameWrap;
-	private EditText mPassword;
-	private ViewGroup mUserCertificate;
-	private RelativeLayout mSelectUserCert;
-	private Button mImportUserCert;
-	private ViewGroup mRemoteCertificate;
-	private RelativeLayout mRemoteCert;
+	/** REZ VPN: state of the Compose import screen (replaces the old views) */
+	private final ImportUiModel mUi = new ImportUiModel();
 
 	private final ActivityResultLauncher<Intent> mImportPKCS12 = registerForActivityResult(
 		new ActivityResultContracts.StartActivityForResult(),
 		result -> {
 			if (result.getResultCode() == RESULT_OK)
 			{	/* no need to import twice */
-				mImportUserCert.setEnabled(false);
-				mSelectUserCert.performClick();
+				mUi.setImportCertEnabled(false);
+				new SelectUserCertOnClickListener().onClick(null);
 			}
 		}
 	);
@@ -201,54 +188,24 @@ public class VpnProfileImportActivity extends AppCompatActivity
 	{
 		super.onCreate(savedInstanceState);
 
-		getSupportActionBar().setHomeAsUpIndicator(R.drawable.ic_close_white_24dp);
-		getSupportActionBar().setDisplayHomeAsUpEnabled(true);
-
 		mDataSource = new VpnProfileSource(this);
 		mDataSource.open();
 
-		setContentView(R.layout.profile_import_view);
-		WindowCompat.enableEdgeToEdge(getWindow());
-
-		mProgressBar = findViewById(R.id.progress_bar);
-		mExistsWarning = findViewById(R.id.exists_warning);
-		mSharedSecretWarning = findViewById(R.id.shared_secret_warning);
-		mBasicDataGroup = findViewById(R.id.basic_data_group);
-		mName = findViewById(R.id.name);
-		mGateway = findViewById(R.id.gateway);
-		mSelectVpnType = findViewById(R.id.vpn_type);
-
-		mUsernamePassword = findViewById(R.id.username_password_group);
-		mUsername = findViewById(R.id.username);
-		mUsernameWrap = findViewById(R.id.username_wrap);
-		mPassword = findViewById(R.id.password);
-
-		mUserCertificate = findViewById(R.id.user_certificate_group);
-		mSelectUserCert = findViewById(R.id.select_user_certificate);
-		mImportUserCert = findViewById(R.id.import_user_certificate);
-
-		mRemoteCertificate = findViewById(R.id.remote_certificate_group);
-		mRemoteCert = findViewById(R.id.remote_certificate);
-
-		mExistsWarning.setVisibility(View.GONE);
-		mSharedSecretWarning.setVisibility(View.GONE);
-		mBasicDataGroup.setVisibility(View.GONE);
-		mUsernamePassword.setVisibility(View.GONE);
-		mUserCertificate.setVisibility(View.GONE);
-		mRemoteCertificate.setVisibility(View.GONE);
-
-		mSelectUserCert.setOnClickListener(new SelectUserCertOnClickListener());
-		mImportUserCert.setOnClickListener(new View.OnClickListener()
-		{
-			@Override
-			public void onClick(View v)
+		/* REZ VPN: REZ styled Compose screen, all logic stays here */
+		mUi.setOnClose(this::finish);
+		mUi.setOnImport(this::saveProfile);
+		mUi.setOnSelectUserCert(() -> new SelectUserCertOnClickListener().onClick(null));
+		mUi.setOnImportUserCert(() -> {
+			if (mProfile == null || mProfile.PKCS12 == null)
 			{
-				Intent intent = KeyChain.createInstallIntent();
-				intent.putExtra(KeyChain.EXTRA_NAME, getString(R.string.profile_cert_alias, mProfile.getName()));
-				intent.putExtra(KeyChain.EXTRA_PKCS12, mProfile.PKCS12);
-				mImportPKCS12.launch(intent);
+				return;
 			}
+			Intent intent = KeyChain.createInstallIntent();
+			intent.putExtra(KeyChain.EXTRA_NAME, getString(R.string.profile_cert_alias, mProfile.getName()));
+			intent.putExtra(KeyChain.EXTRA_PKCS12, mProfile.PKCS12);
+			mImportPKCS12.launch(intent);
 		});
+		RezImportUi.show(this, mUi);
 
 		Intent intent = getIntent();
 		String action = intent.getAction();
@@ -278,7 +235,7 @@ public class VpnProfileImportActivity extends AppCompatActivity
 			{
 				LoaderManager.getInstance(this).initLoader(USER_CERT_LOADER, null, mUserCertificateLoaderCallbacks);
 			}
-			mImportUserCert.setEnabled(!savedInstanceState.getBoolean(PKCS12_INSTALLED));
+			mUi.setImportCertEnabled(!savedInstanceState.getBoolean(PKCS12_INSTALLED));
 		}
 	}
 
@@ -297,43 +254,12 @@ public class VpnProfileImportActivity extends AppCompatActivity
 		{
 			outState.putString(VpnProfileDataSource.KEY_USER_CERTIFICATE, mUserCertEntry.getAlias());
 		}
-		outState.putBoolean(PKCS12_INSTALLED, !mImportUserCert.isEnabled());
-	}
-
-	@Override
-	public boolean onCreateOptionsMenu(Menu menu)
-	{
-		MenuInflater inflater = getMenuInflater();
-		inflater.inflate(R.menu.profile_import, menu);
-		if (mHideImport)
-		{
-			MenuItem item = menu.findItem(R.id.menu_accept);
-			item.setVisible(false);
-		}
-		return true;
-	}
-
-	@Override
-	public boolean onOptionsItemSelected(MenuItem item)
-	{
-		if (item.getItemId() == android.R.id.home)
-		{
-			finish();
-		}
-		else if (item.getItemId() == R.id.menu_accept)
-		{
-			saveProfile();
-		}
-		else
-		{
-			return super.onOptionsItemSelected(item);
-		}
-		return true;
+		outState.putBoolean(PKCS12_INSTALLED, !mUi.getImportCertEnabled());
 	}
 
 	private void loadProfile(Uri uri)
 	{
-		mProgressBar.show();
+		mUi.setLoading(true);
 
 		Bundle args = new Bundle();
 		args.putParcelable(PROFILE_URI, uri);
@@ -342,7 +268,7 @@ public class VpnProfileImportActivity extends AppCompatActivity
 
 	public void handleProfile(ProfileLoadResult data)
 	{
-		mProgressBar.hide();
+		mUi.setLoading(false);
 
 		mProfile = null;
 		if (data != null && data.ThrownException == null)
@@ -355,10 +281,8 @@ public class VpnProfileImportActivity extends AppCompatActivity
 			}
 			catch (JSONException e)
 			{
-				mExistsWarning.setVisibility(View.VISIBLE);
-				mExistsWarning.setText(e.getLocalizedMessage());
-				mHideImport = true;
-				invalidateOptionsMenu();
+				mUi.setError(e.getLocalizedMessage());
+				mUi.setCanImport(false);
 				return;
 			}
 		}
@@ -400,32 +324,31 @@ public class VpnProfileImportActivity extends AppCompatActivity
 			return;
 		}
 		mExisting = mDataSource.getVpnProfile(mProfile.getUUID());
-		mExistsWarning.setVisibility(mExisting != null ? View.VISIBLE : View.GONE);
+		mUi.setExists(mExisting != null);
 
-		mBasicDataGroup.setVisibility(View.VISIBLE);
-		mName.setText(mProfile.getName());
-		mGateway.setText(mProfile.getGateway());
-		mSelectVpnType.setText(getResources().getStringArray(R.array.vpn_types)[mProfile.getVpnType().ordinal()]);
+		mUi.setJson(mImportedJson);
+		mUi.setName(mProfile.getName());
+		mUi.setType(getResources().getStringArray(R.array.vpn_types)[mProfile.getVpnType().ordinal()]);
+		mUi.setServer(mProfile.getGateway());
 
-		mUsernamePassword.setVisibility(mProfile.getVpnType().has(VpnTypeFeature.USER_PASS) ? View.VISIBLE : View.GONE);
+		mUi.setShowUserPass(mProfile.getVpnType().has(VpnTypeFeature.USER_PASS));
 		if (mProfile.getVpnType().has(VpnTypeFeature.USER_PASS))
 		{
-			mUsername.setText(mProfile.getUsername());
-			if (!TextUtils.isEmpty(mProfile.getUsername()))
+			String username = mProfile.getUsername();
+			mUi.setUsername(username != null ? username : "");
+			mUi.setUsernameLocked(!TextUtils.isEmpty(username));
+			String password = mProfile.getPassword();
+			mUi.setPassword(password != null ? password : "");
+			if (!TextUtils.isEmpty(password))
 			{
-				mUsername.setEnabled(false);
-			}
-			mPassword.setText(mProfile.getPassword());
-			if (!TextUtils.isEmpty(mProfile.getPassword()))
-			{
-				mPassword.setEnabled(false);
-				mSharedSecretWarning.setVisibility(View.VISIBLE);
+				mUi.setPasswordLocked(true);
+				mUi.setSharedSecret(true);
 			}
 		}
 
-		mUserCertificate.setVisibility(mProfile.getVpnType().has(VpnTypeFeature.CERTIFICATE) ? View.VISIBLE : View.GONE);
-		mRemoteCertificate.setVisibility(mProfile.Certificate != null ? View.VISIBLE : View.GONE);
-		mImportUserCert.setVisibility(mProfile.PKCS12 != null ? View.VISIBLE : View.GONE);
+		mUi.setShowUserCert(mProfile.getVpnType().has(VpnTypeFeature.CERTIFICATE));
+		mUi.setShowRemoteCert(mProfile.Certificate != null);
+		mUi.setShowImportCert(mProfile.PKCS12 != null);
 
 		if (mProfile.getVpnType().has(VpnTypeFeature.CERTIFICATE))
 		{	/* try to load an existing certificate with the default name */
@@ -447,15 +370,17 @@ public class VpnProfileImportActivity extends AppCompatActivity
 				store.load(null, null);
 				String alias = store.getCertificateAlias(certificate);
 				mCertEntry = new TrustedCertificateEntry(alias, certificate);
-				((TextView)mRemoteCert.findViewById(android.R.id.text1)).setText(mCertEntry.getSubjectPrimary());
-				((TextView)mRemoteCert.findViewById(android.R.id.text2)).setText(mCertEntry.getSubjectSecondary());
+				mUi.setRemoteCertTitle(String.valueOf(mCertEntry.getSubjectPrimary()));
+				String secondary = mCertEntry.getSubjectSecondary();
+				mUi.setRemoteCertSubtitle(secondary != null ? secondary : "");
 			}
 			catch (CertificateException | NoSuchAlgorithmException | KeyStoreException | IOException e)
 			{
 				e.printStackTrace();
-				mRemoteCertificate.setVisibility(View.GONE);
+				mUi.setShowRemoteCert(false);
 			}
 		}
+		mUi.setCanImport(true);
 	}
 
 	private void handleUserCertificate(TrustedCertificateEntry data)
@@ -469,19 +394,19 @@ public class VpnProfileImportActivity extends AppCompatActivity
 	{
 		if (mUserCertLoading != null)
 		{
-			((TextView)mSelectUserCert.findViewById(android.R.id.text1)).setText(mUserCertLoading);
-			((TextView)mSelectUserCert.findViewById(android.R.id.text2)).setText(R.string.loading);
+			mUi.setUserCertTitle(mUserCertLoading);
+			mUi.setUserCertSubtitle(getString(R.string.loading));
 		}
 		else if (mUserCertEntry != null)
 		{	/* clear any errors and set the new data */
-			((TextView)mSelectUserCert.findViewById(android.R.id.text1)).setError(null);
-			((TextView)mSelectUserCert.findViewById(android.R.id.text1)).setText(mUserCertEntry.getAlias());
-			((TextView)mSelectUserCert.findViewById(android.R.id.text2)).setText(mUserCertEntry.getCertificate().getSubjectDN().toString());
+			mUi.setUserCertError(false);
+			mUi.setUserCertTitle(mUserCertEntry.getAlias());
+			mUi.setUserCertSubtitle(mUserCertEntry.getCertificate().getSubjectDN().toString());
 		}
 		else
 		{
-			((TextView)mSelectUserCert.findViewById(android.R.id.text1)).setText(R.string.profile_user_select_certificate_label);
-			((TextView)mSelectUserCert.findViewById(android.R.id.text2)).setText(R.string.profile_user_select_certificate);
+			mUi.setUserCertTitle(getString(R.string.profile_user_select_certificate_label));
+			mUi.setUserCertSubtitle(getString(R.string.profile_user_select_certificate));
 		}
 	}
 
@@ -728,10 +653,11 @@ public class VpnProfileImportActivity extends AppCompatActivity
 			}
 			/* REZ VPN: remember that this profile was imported (and where its
 			 * server is located, if known) so the UI can show its location */
-			org.strongswan.android.rez.data.ProfileLocations.recordImport(this, mProfile, mImportedJson);
+			org.strongswan.android.rez.data.ProfileLocations.recordImport(this, mProfile, mImportedJson, mUi.getLocation());
 
 			Intent intent = new Intent(Constants.VPN_PROFILES_CHANGED);
 			intent.putExtra(Constants.VPN_PROFILES_SINGLE, mProfile.getUUID().toString());
+			intent.putExtra(org.strongswan.android.rez.data.VpnRepository.EXTRA_SELECT, true);
 			LocalBroadcastManager.getInstance(this).sendBroadcast(intent);
 
 			intent = new Intent(this, org.strongswan.android.rez.RezActivity.class);
@@ -753,15 +679,15 @@ public class VpnProfileImportActivity extends AppCompatActivity
 		boolean valid = true;
 		if (mProfile.getVpnType().has(VpnTypeFeature.USER_PASS))
 		{
-			if (mUsername.getText().toString().trim().isEmpty())
+			if (mUi.getUsername().trim().isEmpty())
 			{
-				mUsernameWrap.setError(getString(R.string.alert_text_no_input_username));
+				mUi.setUsernameError(getString(R.string.alert_text_no_input_username));
 				valid = false;
 			}
 		}
 		if (mProfile.getVpnType().has(VpnTypeFeature.CERTIFICATE) && mUserCertEntry == null)
-		{	/* let's show an error icon */
-			((TextView)mSelectUserCert.findViewById(android.R.id.text1)).setError("");
+		{	/* let's show an error */
+			mUi.setUserCertError(true);
 			valid = false;
 		}
 		return valid;
@@ -774,8 +700,8 @@ public class VpnProfileImportActivity extends AppCompatActivity
 	{
 		if (mProfile.getVpnType().has(VpnTypeFeature.USER_PASS))
 		{
-			mProfile.setUsername(mUsername.getText().toString().trim());
-			String password = mPassword.getText().toString().trim();
+			mProfile.setUsername(mUi.getUsername().trim());
+			String password = mUi.getPassword().trim();
 			password = password.isEmpty() ? null : password;
 			mProfile.setPassword(password);
 		}

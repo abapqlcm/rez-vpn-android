@@ -62,7 +62,8 @@ class GlobeSurfaceView(
     private var resumed = false
 
     init {
-        setEGLContextClientVersion(2)
+        /* OpenGL ES 3 when available (ETC2 compressed 8K Earth textures), else ES 2 */
+        setEGLContextFactory(ContextFactory())
         setEGLConfigChooser(ConfigChooser())
         holder.setFormat(PixelFormat.RGBA_8888)
         preserveEGLContextOnPause = true
@@ -113,10 +114,33 @@ class GlobeSurfaceView(
         super.onDetachedFromWindow()
     }
 
+    /** ES 3 context, falling back to ES 2 (the shaders are GLSL ES 1.00) */
+    private class ContextFactory : EGLContextFactory {
+        override fun createContext(egl: EGL10, display: EGLDisplay, config: EGLConfig): javax.microedition.khronos.egl.EGLContext {
+            val clientVersion = 0x3098 /* EGL_CONTEXT_CLIENT_VERSION */
+            for (v in intArrayOf(3, 2)) {
+                val ctx = egl.eglCreateContext(display, config, EGL10.EGL_NO_CONTEXT, intArrayOf(clientVersion, v, EGL10.EGL_NONE))
+                if (ctx != null && ctx != EGL10.EGL_NO_CONTEXT) return ctx
+            }
+            return EGL10.EGL_NO_CONTEXT
+        }
+
+        override fun destroyContext(egl: EGL10, display: EGLDisplay, context: javax.microedition.khronos.egl.EGLContext) {
+            egl.eglDestroyContext(display, context)
+        }
+    }
+
     /** RGBA8888 + depth, 4x MSAA when available */
     private class ConfigChooser : EGLConfigChooser {
         override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
-            val renderable = 4 /* EGL_OPENGL_ES2_BIT */
+            /* EGL_OPENGL_ES3_BIT_KHR | EGL_OPENGL_ES2_BIT first, then ES2 only */
+            for (renderable in intArrayOf(0x40 or 4, 4)) {
+                chooseWith(egl, display, renderable)?.let { return it }
+            }
+            throw IllegalArgumentException("no usable EGL config")
+        }
+
+        private fun chooseWith(egl: EGL10, display: EGLDisplay, renderable: Int): EGLConfig? {
             val attempts = arrayOf(
                 intArrayOf(
                     EGL10.EGL_RED_SIZE, 8, EGL10.EGL_GREEN_SIZE, 8, EGL10.EGL_BLUE_SIZE, 8, EGL10.EGL_ALPHA_SIZE, 8,
@@ -139,7 +163,7 @@ class GlobeSurfaceView(
                     return configs[0]!!
                 }
             }
-            throw IllegalArgumentException("no usable EGL config")
+            return null
         }
     }
 }

@@ -161,18 +161,17 @@ fun RoutesScreen(state: VpnUiState, actions: ImportActions) {
         item { ActionRow(RezIcons.Plus, "Add manually", "Enter the server and credentials yourself", actions.addManual) }
     }
     confirmDelete?.let { p ->
-        AlertDialog(
-            onDismissRequest = { confirmDelete = null },
-            title = { Text("Delete profile?") },
-            text = { Text("\"${p.name}\" will be removed from this device.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    VpnRepository.deleteProfile(p.uuid)
-                    confirmDelete = null
-                }) { Text("Delete") }
-            },
-            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } }
-        )
+        RezDialog(
+            title = "Delete profile?",
+            onDismiss = { confirmDelete = null },
+            confirmText = "Delete",
+            onConfirm = {
+                VpnRepository.deleteProfile(p.uuid)
+                confirmDelete = null
+            }
+        ) {
+            BasicText("\"${p.name}\" will be removed from this device.", style = rezText(13.5f, color = RezColors.Muted2))
+        }
     }
 }
 

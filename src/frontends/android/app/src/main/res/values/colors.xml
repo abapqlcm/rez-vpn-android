@@ -49,4 +49,14 @@
     <!-- REZ VPN -->
     <color
         name="rez_background">#030A16</color>
+    <color
+        name="rez_cyan">#3FD2FF</color>
+    <color
+        name="rez_teal">#2FF0C0</color>
+    <color
+        name="rez_ink">#E6F3FF</color>
+    <color
+        name="rez_muted">#8DA8BF</color>
+    <color
+        name="rez_line">#3850AAFF</color>
 </resources>

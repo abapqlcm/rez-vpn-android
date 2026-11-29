@@ -103,7 +103,7 @@ private fun idleLine(p: ProfileInfo?): String {
 private fun connectedLine(p: ProfileInfo?): String {
     if (p == null) return "IKEv2"
     val loc = p.location
-    return if (loc != null) "${loc.city} \u2022 ${p.gateway} \u2022 ${p.protocol}" else "${p.gateway} \u2022 ${p.protocol}"
+    return if (loc != null) "${loc.city} \u2022 ${p.protocol}" else "${p.gateway} \u2022 ${p.protocol}"
 }
 
 @Composable

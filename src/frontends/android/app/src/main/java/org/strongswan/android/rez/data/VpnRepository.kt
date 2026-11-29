@@ -191,9 +191,17 @@ object VpnRepository : VpnStateService.VpnStateListener {
 
     private val profilesChanged = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            /* a newly imported or created profile becomes the selected one */
+            val single = intent.getStringExtra(Constants.VPN_PROFILES_SINGLE)
+            if (single != null && intent.getBooleanExtra(EXTRA_SELECT, false)) {
+                uiPrefs().edit().putString(KEY_SELECTED, single).apply()
+            }
             reloadProfiles()
         }
     }
+
+    /** extra of the VPN_PROFILES_CHANGED broadcast: select the profile */
+    const val EXTRA_SELECT = "org.strongswan.android.rez.SELECT"
 
     @JvmStatic
     fun init(context: Context) {
@@ -216,8 +224,39 @@ object VpnRepository : VpnStateService.VpnStateListener {
             val list = withContext(Dispatchers.IO) { loadProfiles() }
             _profiles = list
             update()
+            resolveLocations(list, force = false)
         }
     }
+
+    /**
+     * Imported profiles without a location (e.g. the server is an IP
+     * address): look the server up with GeoIP in the background.  Retried
+     * through the tunnel once connected.
+     */
+    private fun resolveLocations(list: List<ProfileInfo>, force: Boolean) {
+        for (p in list) {
+            if (!p.imported || p.gateway.isBlank()) continue
+            if (p.location != null && !p.location.countryOnly) continue
+            if (!force && !GeoIp.shouldLookup(app, p.gateway)) continue
+            if (!geoPending.add(p.gateway)) continue
+            scope.launch {
+                val before = p.location
+                val found = try {
+                    GeoIp.lookup(app, p.gateway, force)
+                } catch (e: Exception) {
+                    null
+                } finally {
+                    geoPending.remove(p.gateway)
+                }
+                if (found != null && found != before) {
+                    Log.i(TAG, "server ${p.gateway} located in ${found.city}")
+                    reloadProfiles()
+                }
+            }
+        }
+    }
+
+    private val geoPending = HashSet<String>()
 
     private var _profiles: List<ProfileInfo> = emptyList()
 
@@ -245,7 +284,9 @@ object VpnRepository : VpnStateService.VpnStateListener {
             gateway = p.getGateway() ?: "",
             typeLabel = typeLabel(p.getVpnType()),
             imported = imported,
-            location = if (imported) ProfileLocations.locationFor(app, uuid) else null,
+            location = if (imported) {
+                ProfileLocations.locationFor(app, uuid) ?: GeoIp.cached(app, p.getGateway() ?: "")
+            } else null,
             managed = p is ManagedVpnProfile,
             id = p.getId()
         )
@@ -406,6 +447,10 @@ object VpnRepository : VpnStateService.VpnStateListener {
         if (to == ConnState.CONNECTED) {
             sessionStartWall = System.currentTimeMillis()
             sessionProfileName = profile?.name
+            /* the GeoIP services may only be reachable through the tunnel */
+            if (profile != null && (profile.location == null || profile.location.countryOnly)) {
+                resolveLocations(listOf(profile), force = true)
+            }
         }
         if (from == ConnState.CONNECTED && to != ConnState.CONNECTED) {
             val counters = readCounters()

@@ -70,6 +70,11 @@
             android:exported="false">
         </activity>
         <activity
+            android:name=".rez.RezManualProfileActivity"
+            android:label="@string/add_profile"
+            android:theme="@style/RezTheme"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name=".rez.RezLicensesActivity"
             android:label="Open source licenses"
             android:theme="@style/RezTheme"
@@ -127,6 +132,8 @@
         <activity
             android:name=".ui.VpnProfileImportActivity"
             android:label="@string/profile_import"
+            android:theme="@style/RezTheme"
+            android:windowSoftInputMode="adjustResize"
             android:taskAffinity=""
             android:excludeFromRecents="true"
             android:exported="true">

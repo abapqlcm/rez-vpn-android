@@ -107,6 +107,9 @@ private fun icon(name: String, paths: List<String>, strokeWidth: Float = 1.5f, f
     return b.build()
 }
 
+/** icon from SVG path data (24x24 viewport), stroked */
+fun rezIcon(name: String, paths: List<String>, strokeWidth: Float = 1.5f): ImageVector = icon(name, paths, strokeWidth)
+
 object RezIcons {
     val Gauge = icon("gauge", listOf("M4 16a8 8 0 1 1 16 0", "M12 16l4-5"))
     val Down = icon("down", listOf("M12 4v15M6 13l6 6 6-6"))

@@ -119,6 +119,7 @@ class GlobeRenderer(
     private lateinit var pParticle: GlProgram
     private lateinit var pOrbit: GlProgram
     private lateinit var pArc: GlProgram
+    private lateinit var pArcGlow: GlProgram
     private lateinit var pHud: GlProgram
     private lateinit var pColor: GlProgram
     private lateinit var pSprite: GlProgram
@@ -140,11 +141,16 @@ class GlobeRenderer(
     private lateinit var dotsMesh: Mesh
     private lateinit var quadMesh: Mesh
     private var arcMesh: Mesh? = null
+    private var arcGlowMesh: Mesh? = null
 
     /* textures */
     private var texDay = 0
     private var texNight = 0
     private var texMask = 0
+    private var texNormal = 0
+    private var reliefOn = 0f
+    /** largest compressed level read so far, reused for all uploads */
+    private var ktxBuf: ByteBuffer? = null
     private var gradNode = 0
     private var gradCore = 0
     private var gradBloom = 0
@@ -239,6 +245,7 @@ class GlobeRenderer(
     private fun setup() {
         /* a new EGL context: buffers of an old context are gone, never delete them by id */
         arcMesh = null
+        arcGlowMesh = null
         routeBuilt = false
         val range = FloatArray(2)
         GLES20.glGetFloatv(GLES20.GL_ALIASED_POINT_SIZE_RANGE, range, 0)
@@ -255,6 +262,7 @@ class GlobeRenderer(
         pParticle = GlProgram(Shaders.PARTICLE_VS, Shaders.PARTICLE_FS, "particles")
         pOrbit = GlProgram(Shaders.TUBE_VS, Shaders.ORBIT_FS, "orbit")
         pArc = GlProgram(Shaders.TUBE_VS, Shaders.ARC_FS, "arc")
+        pArcGlow = GlProgram(Shaders.TUBE_VS, Shaders.ARC_GLOW_FS, "arc glow")
         pHud = GlProgram(Shaders.RING_VS, Shaders.HUD_FS, "hud")
         pColor = GlProgram(Shaders.RING_VS, Shaders.COLOR_FS, "color")
         pSprite = GlProgram(Shaders.SPRITE_VS, Shaders.SPRITE_FS, "sprite")
@@ -294,11 +302,29 @@ class GlobeRenderer(
         GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, spriteData.size * 4, null, GLES20.GL_DYNAMIC_DRAW)
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
 
-        /* textures: NASA Earth Observatory imagery, downsampled for low power / small GPUs */
-        val sample = if (low || maxTex[0] < 4096) 2 else 1
-        texDay = loadTexture("earth/rez_day_4k.jpg", sample, Bitmap.Config.ARGB_8888, 0xff0b2a5a.toInt())
-        texNight = loadTexture("earth/rez_lights_4k.jpg", sample, Bitmap.Config.RGB_565, 0xff000000.toInt())
+        /* textures: NASA Blue Marble NG (topography + bathymetry), relief normals
+           from NASA/GEBCO elevation data, NASA Black Marble city lights.  ETC2
+           compressed (8K day map) on OpenGL ES 3 devices, 4K JPEG otherwise */
+        val glVersion = GLES20.glGetString(GLES20.GL_VERSION) ?: ""
+        val es3 = glVersion.contains("OpenGL ES 3") || glVersion.contains("OpenGL ES 4")
+        val maxSize = maxTex[0]
+        val extraSkip = if (low) 1 else 0
+        texDay = if (es3) loadKtx("earth/rez_day_8k.ktx", maxSize, extraSkip) else 0
+        if (texDay == 0) {
+            val sample = if (low || maxSize < 4096) 2 else 1
+            texDay = loadTexture("earth/rez_day_4k.jpg", sample, Bitmap.Config.ARGB_8888, 0xff0b2a5a.toInt())
+        }
+        texNight = if (es3) loadKtx("earth/rez_lights_4k.ktx", maxSize, extraSkip) else 0
+        if (texNight == 0) {
+            val sample = if (low || maxSize < 4096) 2 else 1
+            texNight = loadTexture("earth/rez_lights_4k.jpg", sample, Bitmap.Config.RGB_565, 0xff000000.toInt())
+        }
+        texNormal = if (es3) loadKtx("earth/rez_normal_4k.ktx", maxSize, extraSkip) else 0
+        reliefOn = if (texNormal != 0) 1f else 0f
+        if (texNormal == 0) texNormal = solidTexture(0xff8080ff.toInt())
+        ktxBuf = null
         texMask = loadTexture("earth/rez_mask_2k.png", 1, Bitmap.Config.ARGB_8888, 0xff000000.toInt())
+        Log.i(TAG, "GL: $glVersion, max texture $maxSize, ETC2 ${if (es3) "yes" else "no"}, relief ${reliefOn > 0f}")
         gradNode = gradientTexture(
             floatArrayOf(0f, 0.12f, 0.35f, 1f),
             arrayOf(intArrayOf(240, 252, 255, 255), intArrayOf(140, 230, 255, 255), intArrayOf(60, 180, 255, 89), intArrayOf(40, 140, 255, 0))
@@ -387,6 +413,109 @@ class GlobeRenderer(
     }
 
     private fun isPow2(x: Int) = x > 0 && (x and (x - 1)) == 0
+
+    /** 1x1 texture of a single ARGB color */
+    private fun solidTexture(argb: Int): Int {
+        val b = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        b.eraseColor(argb)
+        val ids = IntArray(1)
+        GLES20.glGenTextures(1, ids, 0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ids[0])
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, b, 0)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
+        b.recycle()
+        return ids[0]
+    }
+
+    /**
+     * Upload an ETC2 compressed KTX 1.1 texture with its mip chain.  Levels
+     * larger than the GPU supports are skipped (an 8K map becomes 4K on such
+     * devices), [extraSkip] drops more levels (low power mode).  Returns 0 if
+     * the file is missing or the GPU refuses the format.
+     */
+    private fun loadKtx(path: String, maxSize: Int, extraSkip: Int): Int {
+        val ids = IntArray(1)
+        try {
+            assets.open(path).use { raw ->
+                val input = java.io.BufferedInputStream(raw, 1 shl 16)
+                val header = ByteArray(64)
+                readFully(input, header, 64)
+                val hb = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+                if (header[1] != 'K'.code.toByte() || header[2] != 'T'.code.toByte() || hb.getInt(12) != 0x04030201) {
+                    throw IllegalStateException("not a KTX file")
+                }
+                val internalFormat = hb.getInt(28)
+                val width = hb.getInt(36)
+                val height = hb.getInt(40)
+                val levels = max(1, hb.getInt(56))
+                val kvBytes = hb.getInt(60)
+                input.skip(kvBytes.toLong())
+                var skip = extraSkip
+                while ((width shr skip) > maxSize || (height shr skip) > maxSize) skip++
+                skip = min(skip, levels - 1)
+                GLES20.glGenTextures(1, ids, 0)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ids[0])
+                while (GLES20.glGetError() != GLES20.GL_NO_ERROR) { /* clear */ }
+                val sizeBytes = ByteArray(4)
+                val chunk = ByteArray(1 shl 16)
+                for (level in 0 until levels) {
+                    readFully(input, sizeBytes, 4)
+                    val size = ByteBuffer.wrap(sizeBytes).order(ByteOrder.LITTLE_ENDIAN).int
+                    if (level < skip) {
+                        var left = size.toLong()
+                        while (left > 0) {
+                            val n = input.skip(left)
+                            if (n <= 0) { if (input.read() < 0) throw java.io.EOFException(); left-- } else left -= n
+                        }
+                        continue
+                    }
+                    var buf = ktxBuf
+                    if (buf == null || buf.capacity() < size) {
+                        buf = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder())
+                        ktxBuf = buf
+                    }
+                    buf!!.clear()
+                    var left = size
+                    while (left > 0) {
+                        val n = input.read(chunk, 0, min(chunk.size, left))
+                        if (n < 0) throw java.io.EOFException()
+                        buf.put(chunk, 0, n)
+                        left -= n
+                    }
+                    buf.flip()
+                    val w = max(1, width shr level)
+                    val h = max(1, height shr level)
+                    GLES20.glCompressedTexImage2D(GLES20.GL_TEXTURE_2D, level - skip, internalFormat, w, h, 0, size, buf)
+                    val err = GLES20.glGetError()
+                    if (err != GLES20.GL_NO_ERROR) throw IllegalStateException("glCompressedTexImage2D error 0x${Integer.toHexString(err)}")
+                    /* round padding of KTX levels to 4 bytes (ETC2 sizes are multiples of 8) */
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "compressed texture $path unavailable: ${e.message}")
+            if (ids[0] != 0) GLES20.glDeleteTextures(1, ids, 0)
+            return 0
+        }
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_REPEAT)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        val ext = GLES20.glGetString(GLES20.GL_EXTENSIONS) ?: ""
+        if (ext.contains("GL_EXT_texture_filter_anisotropic")) {
+            GLES20.glTexParameterf(GLES20.GL_TEXTURE_2D, 0x84FE /* MAX_ANISOTROPY */, 8f)
+        }
+        return ids[0]
+    }
+
+    private fun readFully(input: java.io.InputStream, b: ByteArray, len: Int) {
+        var off = 0
+        while (off < len) {
+            val n = input.read(b, off, len - off)
+            if (n < 0) throw java.io.EOFException()
+            off += n
+        }
+    }
 
     private fun gradientTexture(stops: FloatArray, colors: Array<IntArray>): Int {
         val w = 256
@@ -494,6 +623,8 @@ class GlobeRenderer(
         hasServer = !sLat.isNaN() && !sLon.isNaN()
         arcMesh?.delete()
         arcMesh = null
+        arcGlowMesh?.delete()
+        arcGlowMesh = null
         /* target orientation: midpoint of the route (or Tehran alone) faces the viewer, north up */
         if (hasServer) {
             GlMath.latLon(serverLocal, sLat, sLon)
@@ -535,7 +666,8 @@ class GlobeRenderer(
                 arcPoints[i * 3 + 1] = a * tehranLocal[1] * 1.004f + b * midy + c * serverLocal[1] * 1.004f
                 arcPoints[i * 3 + 2] = a * tehranLocal[2] * 1.004f + b * midz + c * serverLocal[2] * 1.004f
             }
-            Geometry.pathTube(arcPoints, 0.006f, 10).let { arcMesh = Mesh.upload(it.first, 8, it.second, GLES20.GL_TRIANGLES) }
+            Geometry.pathTube(arcPoints, 0.0075f, 10).let { arcMesh = Mesh.upload(it.first, 8, it.second, GLES20.GL_TRIANGLES) }
+            Geometry.pathTube(arcPoints, 0.03f, 12).let { arcGlowMesh = Mesh.upload(it.first, 8, it.second, GLES20.GL_TRIANGLES) }
         }
     }
 
@@ -648,6 +780,8 @@ class GlobeRenderer(
             GLES20.glUniformMatrix4fv(pEarth.u("uViewProj"), 1, false, viewProj, 0)
             GLES20.glUniform3f(pEarth.u("uCamPos"), camX, camY, camZ)
             GLES20.glUniform3f(pEarth.u("uL"), light[0], light[1], light[2])
+            GLES20.glUniform3f(pEarth.u("uPole"), earthModel[4], earthModel[5], earthModel[6])
+            GLES20.glUniform1f(pEarth.u("uRelief"), reliefOn)
             GLES20.glUniform1f(pEarth.u("uLit"), lit)
             GLES20.glUniform1f(pEarth.u("uCloud"), ((t * 0.003) % 1.0).toFloat())
             GLES20.glUniform1f(pEarth.u("uCoreA"), if (mask and Layers.CORE != 0) connecting * (0.6f + 0.6f * pulse(t)) + on * (0.28f + 0.06f * sinT(t, config.connectedPulseSec)) else 0f)
@@ -656,6 +790,7 @@ class GlobeRenderer(
             bindTex(0, texDay, pEarth.u("uDay"))
             bindTex(1, texNight, pEarth.u("uNight"))
             bindTex(2, texMask, pEarth.u("uMask"))
+            bindTex(3, texNormal, pEarth.u("uNormal"))
             drawMesh(pEarth, earthMesh)
             GLES20.glDisable(GLES20.GL_CULL_FACE)
         }
@@ -770,6 +905,16 @@ class GlobeRenderer(
         val am = arcMesh
         if (am != null && mask and Layers.ROUTE != 0 && c.arcAlpha > 0f && ap > 0f) {
             Matrix.multiplyMM(tmpM, 0, view, 0, earthModel, 0)
+            val gm = arcGlowMesh
+            if (gm != null) {
+                pArcGlow.use()
+                GLES20.glUniformMatrix4fv(pArcGlow.u("uModelView"), 1, false, tmpM, 0)
+                GLES20.glUniformMatrix4fv(pArcGlow.u("uProj"), 1, false, proj, 0)
+                GLES20.glUniform1f(pArcGlow.u("uP"), ap)
+                GLES20.glUniform1f(pArcGlow.u("uT"), frac(t))
+                GLES20.glUniform1f(pArcGlow.u("uA"), c.arcAlpha * (0.8f + 0.2f * sinT(t, 2.5f)))
+                drawMesh(pArcGlow, gm)
+            }
             pArc.use()
             GLES20.glUniformMatrix4fv(pArc.u("uModelView"), 1, false, tmpM, 0)
             GLES20.glUniformMatrix4fv(pArc.u("uProj"), 1, false, proj, 0)
@@ -847,7 +992,8 @@ class GlobeRenderer(
                     val looping = mode == GlobeMode.CONNECTED && c.arcRaw >= 1f
                     if (drawing || looping) {
                         arcPoint(if (drawing) ap else c.headPhase.toFloat())
-                        addSprite(vB[0], vB[1], vB[2], 0.12f, 1f, 1f, 1f, (if (drawing) 1f else 0.9f) * c.arcAlpha)
+                        addSprite(vB[0], vB[1], vB[2], 0.30f, 0.45f, 0.85f, 1f, 0.55f * c.arcAlpha)
+                        addSprite(vB[0], vB[1], vB[2], 0.14f, 1f, 1f, 1f, (if (drawing) 1f else 0.95f) * c.arcAlpha)
                     }
                 }
             }

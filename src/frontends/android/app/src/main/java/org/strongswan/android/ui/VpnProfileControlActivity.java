@@ -591,13 +591,14 @@ public class VpnProfileControlActivity extends AppCompatActivity
 		public Dialog onCreateDialog(Bundle savedInstanceState)
 		{
 			final Bundle profileInfo = getArguments();
-			LayoutInflater inflater = getActivity().getLayoutInflater();
+			AlertDialog.Builder adb = new AlertDialog.Builder(getActivity());
+			/* REZ VPN: inflate with the (REZ styled) dialog theme */
+			LayoutInflater inflater = LayoutInflater.from(adb.getContext());
 			View view = inflater.inflate(R.layout.login_dialog, null);
 			EditText username = view.findViewById(R.id.username);
 			username.setText(profileInfo.getString(VpnProfileDataSource.KEY_USERNAME));
 			final EditText password = view.findViewById(R.id.password);
 
-			AlertDialog.Builder adb = new AlertDialog.Builder(getActivity());
 			adb.setView(view);
 			adb.setTitle(getString(R.string.login_title));
 			adb.setPositiveButton(R.string.login_confirm, new DialogInterface.OnClickListener()

@@ -84,6 +84,8 @@ import org.strongswan.android.rez.ui.ActivityScreen
 import org.strongswan.android.rez.ui.ActionRow
 import org.strongswan.android.rez.ui.HomeScreen
 import org.strongswan.android.rez.ui.RezColors
+import org.strongswan.android.rez.ui.RezDialog
+import org.strongswan.android.rez.ui.RezTextField
 import org.strongswan.android.rez.ui.RezIcon
 import org.strongswan.android.rez.ui.RezIcons
 import org.strongswan.android.rez.ui.RezTheme
@@ -176,7 +178,7 @@ fun RezApp() {
             enterLink = { showImport = false; showLink = true },
             addManual = {
                 showImport = false
-                context.startActivity(Intent(context, VpnProfileDetailActivity::class.java))
+                context.startActivity(Intent(context, RezManualProfileActivity::class.java))
             }
         )
     }
@@ -251,29 +253,33 @@ fun RezApp() {
 
     if (showLink) {
         var url by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showLink = false },
-            title = { Text("Subscription link") },
-            text = {
-                Column {
-                    Text("Paste the https link of your .sswan profile.")
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(value = url, onValueChange = { url = it }, singleLine = true, placeholder = { Text("https://") })
+        var error by remember { mutableStateOf<String?>(null) }
+        RezDialog(
+            title = "Subscription link",
+            onDismiss = { showLink = false },
+            confirmText = "Import",
+            onConfirm = {
+                val u = Uri.parse(url.trim())
+                if ((u.scheme == "https" || u.scheme == "http") && !u.host.isNullOrEmpty()) {
+                    showLink = false
+                    startImport(context, u)
+                } else {
+                    error = "Enter an http(s) link"
                 }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    val u = Uri.parse(url.trim())
-                    if (u.scheme == "https" || u.scheme == "http") {
-                        showLink = false
-                        startImport(context, u)
-                    } else {
-                        Toast.makeText(context, "Enter an http(s) link", Toast.LENGTH_SHORT).show()
-                    }
-                }) { Text("Import") }
-            },
-            dismissButton = { TextButton(onClick = { showLink = false }) { Text("Cancel") } }
-        )
+            confirmEnabled = url.isNotBlank()
+        ) {
+            BasicText(
+                "Paste the link of your .sswan profile from your VPN provider.",
+                style = rezText(13f, color = RezColors.Muted)
+            )
+            Spacer(Modifier.height(14.dp))
+            RezTextField(
+                url, { url = it; error = null }, "Link",
+                icon = RezIcons.Link, placeholder = "https://", error = error,
+                keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri
+            )
+        }
     }
 }
 

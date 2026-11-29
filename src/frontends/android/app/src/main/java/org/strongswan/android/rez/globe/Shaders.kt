@@ -90,46 +90,97 @@ void main() {
 }
 """
 
+    /*
+     * Earth: NASA Blue Marble NG (topography + bathymetry) day map, relief
+     * normals from GEBCO/NASA elevation data (east, north, up), real sun
+     * lighting with a soft terminator, specular sun glint on water, city
+     * lights on the night side, atmospheric in-scattering at the limb and the
+     * REZ cyan rim glow on top.
+     */
     val EARTH_FS = PREC + """
 uniform sampler2D uDay;
 uniform sampler2D uNight;
 uniform sampler2D uMask;
+uniform sampler2D uNormal;
 uniform vec3 uL;
+uniform vec3 uPole;
 uniform float uLit;
 uniform float uCloud;
 uniform float uCoreA;
 uniform float uLights;
 uniform float uDots;
+uniform float uRelief;
 varying vec2 vUv;
 varying vec3 vNW;
 varying vec3 vVW;
 vec3 toLin(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }
 vec3 toSrgb(vec3 c) { c = max(c, 0.0); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }
 void main() {
-  vec3 n = normalize(vNW);
+  vec3 n0 = normalize(vNW);
   vec3 v = normalize(vVW);
+  /* relief: tangent space (east, north, up) normal map */
+  vec3 n = n0;
+  vec3 e = cross(uPole, n0);
+  float el = length(e);
+  if (el > 0.002) {
+    e /= el;
+    vec3 no = cross(n0, e);
+    vec3 tn = texture2D(uNormal, vUv).xyz * 2.0 - 1.0;
+    n = normalize(e * (tn.x * uRelief) + no * (tn.y * uRelief) + n0 * max(tn.z, 0.15));
+  }
   vec3 dc = toLin(texture2D(uDay, vUv).rgb);
-  vec4 b = texture2D(uMask, vUv);
-  float land = b.g;
+  vec4 m = texture2D(uMask, vUv);
+  float water = smoothstep(0.35, 0.75, m.r);
+  float land = 1.0 - water;
   float cl = texture2D(uMask, vUv + vec2(uCloud, 0.0)).b;
-  float sh = 0.66 + 0.46 * pow(max(dot(n, uL) * 0.5 + 0.5, 0.0), 1.4);
-  float mu = max(dot(n, v), 0.0);
+  float ndl0 = dot(n0, uL);
+  float ndl = dot(n, uL);
+  float day = smoothstep(-0.20, 0.30, ndl0);
+  float mu = max(dot(n0, v), 0.0);
   float fr = 1.0 - mu;
-  vec3 base = dc * sh * (0.85 + 0.35 * uLit);
-  base += dc * vec3(0.2, 0.6, 1.0) * pow(fr, 1.6) * 0.9 * (1.0 - land * 0.7);
-  base = mix(base, vec3(0.16, 0.32, 0.62), smoothstep(0.5, 0.95, cl) * 0.12);
-  vec3 lights = toLin(texture2D(uNight, vUv).rgb) * (1.5 + 1.3 * uLit) * (1.0 - cl * 0.4) * uLights;
+
+  /* sun light: relief shading on land and sea floor, soft terminator */
+  float diff = max(mix(ndl0, ndl, 0.85), 0.0);
+  float wrap = smoothstep(-0.25, 0.6, ndl0);
+  float sun = mix(wrap, diff, 0.75);
+  vec3 amb = vec3(0.022, 0.035, 0.065);
+  vec3 col = dc * (amb + vec3(1.0, 0.985, 0.96) * sun * (1.05 + 0.30 * uLit));
+  /* reddening of the sunlight near the terminator */
+  col += dc * vec3(0.30, 0.10, 0.0) * exp(-pow(ndl0 * 5.0, 2.0)) * 0.35;
+
+  /* sun glint on water (smooth sphere normal + a little of the sea floor relief) */
+  vec3 nw = normalize(mix(n0, n, 0.08));
+  vec3 h = normalize(uL + v);
+  float nh = max(dot(nw, h), 0.0);
+  float spec = pow(nh, 140.0) * 2.2 + pow(nh, 22.0) * 0.16;
+  float fresW = 0.02 + 0.98 * pow(fr, 5.0);
+  col += vec3(1.0, 0.95, 0.86) * spec * water * day * (0.6 + 0.4 * fresW);
+  /* sky reflection on water towards the limb */
+  col += vec3(0.05, 0.16, 0.38) * fresW * water * (0.25 + 0.75 * day) * 0.5;
+
+  /* subtle clouds (procedural) */
+  float cc = smoothstep(0.55, 0.95, cl) * 0.16;
+  col = mix(col, vec3(0.82, 0.88, 0.96) * (0.05 + sun * 1.05), cc);
+
+  /* city lights on the night side (faint on the day side) */
+  float night = 1.0 - day;
+  vec3 lights = toLin(texture2D(uNight, vUv).rgb) * (1.4 + 1.2 * uLit) * (1.0 - cl * 0.4) * uLights;
+  col += lights * mix(0.10, 1.0, night * night);
   vec2 cu = vUv * vec2(900.0, 450.0);
   vec2 ci = floor(cu);
-  float h = fract(sin(dot(ci, vec2(127.1, 311.7))) * 43758.5);
-  float dotm = step(0.985, h) * (1.0 - smoothstep(0.04, 0.26, length(fract(cu) - 0.5))) * land;
-  lights += vec3(0.35, 0.85, 1.0) * dotm * (0.4 + 0.5 * uLit) * uDots;
+  float hh = fract(sin(dot(ci, vec2(127.1, 311.7))) * 43758.5);
+  float dotm = step(0.985, hh) * (1.0 - smoothstep(0.04, 0.26, length(fract(cu) - 0.5))) * land;
+  col += vec3(0.35, 0.85, 1.0) * dotm * (0.25 + 0.45 * uLit) * uDots * mix(0.5, 1.0, night);
+
+  /* atmosphere: in-scattering towards the limb on the lit side */
+  float haze = pow(fr, 2.2);
+  col = mix(col, vec3(0.20, 0.48, 1.0) * (0.10 + 0.9 * day), haze * 0.55);
+  /* REZ rim glow */
   vec2 g = abs(fract(vUv * vec2(48.0, 24.0)) - 0.5);
-  float grid = (1.0 - smoothstep(0.0, 0.035, min(g.x, g.y) * 2.0)) * 0.04 * (0.4 + uLit);
-  vec3 col = base + lights + vec3(0.15, 0.5, 1.0) * grid;
-  col += vec3(0.08, 0.38, 1.0) * pow(fr, 2.6) * (0.35 + 0.45 * uLit);
-  col += vec3(0.55, 0.88, 1.0) * pow(fr, 7.0) * (0.7 + 0.8 * uLit);
-  col += vec3(0.05, 0.35, 0.9) * pow(mu, 3.0) * 0.10 * (0.5 + uLit);
+  float grid = (1.0 - smoothstep(0.0, 0.035, min(g.x, g.y) * 2.0)) * 0.025 * (0.4 + uLit);
+  col += vec3(0.15, 0.5, 1.0) * grid;
+  col += vec3(0.08, 0.38, 1.0) * pow(fr, 2.6) * (0.25 + 0.35 * uLit);
+  col += vec3(0.55, 0.88, 1.0) * pow(fr, 7.0) * (0.6 + 0.7 * uLit) * (0.45 + 0.55 * day);
   col += vec3(0.04, 0.4, 1.0) * pow(mu, 10.0) * uCoreA * 0.3 + vec3(0.5, 0.9, 1.0) * pow(mu, 90.0) * uCoreA * 0.6;
   gl_FragColor = vec4(toSrgb(col), 1.0);
 }
@@ -266,9 +317,30 @@ void main() {
   if (x > uP) discard;
   float base = 0.9 * smoothstep(0.0, 0.06, x);
   float head = exp(-pow((x - uP) * 26.0, 2.0)) * 2.0;
-  float flow = 0.5 * pow(0.5 + 0.5 * sin((x * 7.0 - uT * 2.0) * 6.283), 10.0) * step(0.999, uP);
-  vec3 c = mix(vec3(0.25, 0.85, 1.0), vec3(0.85, 1.0, 1.0), clamp(head, 0.0, 1.0)) * 1.3;
-  gl_FragColor = vec4(c, (base * 0.8 + head + flow) * uA);
+  float flow = 0.9 * pow(0.5 + 0.5 * sin((x * 6.0 - uT * 1.0) * 6.283), 10.0) * smoothstep(0.0, 0.15, uP - x);
+  vec3 c = mix(vec3(0.25, 0.85, 1.0), vec3(0.85, 1.0, 1.0), clamp(head + flow * 0.6, 0.0, 1.0)) * 1.4;
+  gl_FragColor = vec4(c, (base * 0.9 + head + flow) * uA);
+}
+"""
+
+    /* soft glow tube around the route arc (wider, faded towards its silhouette) */
+    val ARC_GLOW_FS = PREC + """
+uniform float uP;
+uniform float uT;
+uniform float uA;
+varying vec2 vUv;
+varying vec3 vN;
+varying vec3 vV;
+void main() {
+  float x = vUv.x;
+  if (x > uP) discard;
+  float e = abs(dot(normalize(vN), normalize(vV)));
+  float g = e * e * e;
+  float fade = smoothstep(0.0, 0.05, x) * smoothstep(0.0, 0.04, 1.0 - x + 0.04);
+  float head = exp(-pow((x - uP) * 12.0, 2.0));
+  float flow = pow(0.5 + 0.5 * sin((x * 6.0 - uT * 1.0) * 6.283), 6.0) * smoothstep(0.0, 0.15, uP - x);
+  float i = (0.30 + 0.55 * flow + 1.1 * head) * g * fade * uA;
+  gl_FragColor = vec4(vec3(0.18, 0.66, 1.0), i);
 }
 """
 

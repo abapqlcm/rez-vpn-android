@@ -77,9 +77,16 @@ class RezLicensesActivity : ComponentActivity() {
                 "REZ VPN is not affiliated with or endorsed by the strongSwan project.",
             "OpenSSL" to "This product includes cryptographic software from the OpenSSL Project (libcrypto), " +
                 "Apache License 2.0.",
-            "Earth imagery" to "Earth textures derived from NASA Earth Observatory imagery (Blue Marble: " +
-                "Next Generation and Black Marble / Earth at Night). Public domain. NASA does not endorse " +
-                "this app. Cloud mask generated procedurally for this app.",
+            "Earth imagery" to "Day map: NASA Earth Observatory, Blue Marble: Next Generation with " +
+                "Topography and Bathymetry (Reto Stockli, NASA Earth Observatory). City lights: NASA Earth " +
+                "Observatory, Black Marble / Earth at Night 2016. Relief, ocean depth and water mask derived " +
+                "from the NASA Earth Observatory topography and bathymetry maps (Jesse Allen, NASA Earth " +
+                "Observatory, using data from the GEBCO_08 Grid, General Bathymetric Chart of the Oceans). " +
+                "NASA imagery is public domain; NASA does not endorse this app. Cloud mask generated " +
+                "procedurally for this app.",
+            "Server location" to "When a profile has no location, the server address is looked up with " +
+                "public GeoIP services (ipwho.is, GeoJS, IP.SB, ipapi.co, ipinfo.io). Only the server address " +
+                "is sent.",
             "AndroidX, Jetpack Compose, Material Components" to "Copyright The Android Open Source Project. " +
                 "Apache License 2.0.",
             "Kotlin, kotlinx.coroutines" to "Copyright JetBrains s.r.o. and contributors. Apache License 2.0.",

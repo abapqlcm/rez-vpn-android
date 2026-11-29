@@ -501,6 +501,15 @@ public class CharonVpnService extends VpnService implements Runnable, VpnStateSe
 				case CONNECTED:
 					s = R.string.state_connected;
 					builder.setColor(ContextCompat.getColor(this, R.color.success_text));
+					/* REZ VPN: the notification is rebuilt every 2 s for the
+					 * traffic, keep the time of the connection so the
+					 * chronometer doesn't restart */
+					if (mConnectedSince == 0)
+					{
+						mConnectedSince = System.currentTimeMillis();
+					}
+					builder.setWhen(mConnectedSince);
+					builder.setShowWhen(true);
 					builder.setUsesChronometer(true);
 					builder.setOnlyAlertOnce(true);
 					add_action = true;
@@ -543,7 +552,8 @@ public class CharonVpnService extends VpnService implements Runnable, VpnStateSe
 	}
 
 	/**
-	 * REZ VPN: format the traffic counters of the current connection
+	 * REZ VPN: format the traffic counters of the current connection with
+	 * adaptive units (B, KB, MB, GB)
 	 */
 	private static String formatTraffic()
 	{
@@ -560,8 +570,36 @@ public class CharonVpnService extends VpnService implements Runnable, VpnStateSe
 		{
 			return "\u2193 \u2013   \u2191 \u2013";
 		}
-		return String.format(Locale.US, "\u2193 %.1f MB   \u2191 %.1f MB",
-							 counters[0] / 1048576.0, counters[1] / 1048576.0);
+		return "\u2193 " + formatBytes(counters[0]) + "   \u2191 " + formatBytes(counters[1]);
+	}
+
+	/**
+	 * REZ VPN: human readable byte count (1024 based, like the app)
+	 */
+	static String formatBytes(long bytes)
+	{
+		if (bytes < 0)
+		{
+			return "\u2013";
+		}
+		double b = bytes;
+		if (b >= 1024.0 * 1024 * 1024)
+		{
+			return String.format(Locale.US, "%.2f GB", b / (1024.0 * 1024 * 1024));
+		}
+		if (b >= 1024.0 * 1024 * 100)
+		{
+			return String.format(Locale.US, "%.0f MB", b / (1024.0 * 1024));
+		}
+		if (b >= 1024.0 * 1024)
+		{
+			return String.format(Locale.US, "%.1f MB", b / (1024.0 * 1024));
+		}
+		if (b >= 1024.0)
+		{
+			return String.format(Locale.US, "%.0f KB", b / 1024.0);
+		}
+		return String.format(Locale.US, "%d B", bytes);
 	}
 
 	/**
@@ -586,6 +624,9 @@ public class CharonVpnService extends VpnService implements Runnable, VpnStateSe
 
 	private static final long TRAFFIC_UPDATE_INTERVAL = 2000;
 
+	/** REZ VPN: wall clock time the current connection was established, 0 if not connected */
+	private volatile long mConnectedSince;
+
 	@Override
 	public void stateChanged()
 	{
@@ -593,6 +634,10 @@ public class CharonVpnService extends VpnService implements Runnable, VpnStateSe
 		{
 			NotificationManager manager = (NotificationManager)getSystemService(Context.NOTIFICATION_SERVICE);
 			manager.notify(VPN_STATE_NOTIFICATION_ID, buildNotification(false));
+		}
+		if (mService == null || mService.getState() != State.CONNECTED)
+		{
+			mConnectedSince = 0;
 		}
 		if (mHandler != null)
 		{
