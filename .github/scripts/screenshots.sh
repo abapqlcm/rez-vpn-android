@@ -56,7 +56,10 @@ adb shell input text test ; sleep 1
 tap_desc "CONNECT" || tap_desc "Connect"
 sleep 3
 shot 09b_permission 1
-tap_desc "OK" ; sleep 1
+tap_desc "OK" ; sleep 3
+# strongSwan asks to ignore battery optimizations (own dialog + system dialog)
+tap_desc "OK" ; sleep 3
+tap_desc "Allow" || tap_desc "ALLOW" ; sleep 1
 shot 10_connecting 1
 shot 11_connecting_arc 3
 shot 12_connecting_later 5

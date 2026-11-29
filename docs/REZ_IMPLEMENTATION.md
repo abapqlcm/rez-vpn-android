@@ -1,0 +1,178 @@
+# REZ VPN for Android — implementation notes
+
+Base: strongSwan Android client (`src/frontends/android`), GPLv2. The strongSwan
+Java/C core (VpnService, VpnStateService, charon, libipsec, profile import,
+certificates, settings, log, quick settings tile) is unchanged in behaviour.
+The new UI is Kotlin + Jetpack Compose; the globe is OpenGL ES 2.0.
+
+## 1. Implemented features
+
+* Main screen (Home): header (REZ / VPN ring logo with subtle breathing, status
+  pill, settings gear), orbit globe, status block, 4 statistics (Latency,
+  Download, Upload, Session), route profile card with the Device → IKEv2 →
+  Endpoint → Internet chain (lights up with the real connection progress),
+  Live Traffic card (current speeds, totals received/sent, 2-series graph),
+  bottom navigation (Home / Routes / Activity / Settings).
+* Globe layers (independently switchable, `Layers` bit mask): space background,
+  ambient particles, Earth surface (day texture, lighting/shadow), city lights,
+  network links + city nodes, atmosphere shell + bloom halo (breathing), core
+  glow + pulse rings, 3 inclined orbit tubes with flowing light, nodes moving
+  along the orbits with short trails, HUD rings/axis/ticks/markers, route arc
+  Tehran → server with pulse rings and travelling head.
+* States: no profile, disconnected, connecting, connected (SECURE),
+  disconnecting, error (with strongSwan's error text and retry countdown).
+* On connect the globe turns to Iran (Tehran faces the viewer, north up) and
+  draws the arc to the server location; manual profiles only turn to Iran.
+* Routes: real profiles from strongSwan's database (incl. managed profiles),
+  select / connect / edit / delete, import via .sswan file, QR code (ZXing),
+  subscription (https) link, or manual creation (strongSwan's editor).
+* Activity: current session (duration, speeds, latency, bytes, packets, graph),
+  history of finished sessions recorded on the device, link to the log.
+* Settings: strongSwan settings, CA certificates, full profile manager, log,
+  low power animation switch, open source licenses (NASA imagery credit).
+* Persistent notification while connected: "Connected · <profile>" with
+  "↓ x.x MB ↑ y.y MB", refreshed every 2 s.
+
+## 2. Files created
+
+```
+src/frontends/android/app/src/main/java/org/strongswan/android/rez/
+  RezActivity.kt              Compose activity, tabs, import sheet/flows, QR, link dialog
+  RezLicensesActivity.kt      licenses and credits
+  data/VpnRepository.kt       binds VpnStateService, state mapping, traffic sampler,
+                              ping loop, profile list/selection, session recording
+  data/ProfileLocations.kt    imported-profile flag + server location (+ city table)
+  data/Pinger.kt              ICMP echo via /system/bin/ping
+  data/SessionHistory.kt      local session history
+  globe/GlobeConfig.kt        AnimationConfig (timings) + VisualPreset per state
+  globe/GlobeRenderer.kt      GLSurfaceView.Renderer: all layers, state blending
+  globe/GlobeView.kt          GLSurfaceView (Choreographer driven), Compose wrapper,
+                              Compose Canvas fallback
+  globe/Shaders.kt            GLSL ES 1.00 ports of the v12 three.js materials
+  globe/Meshes.kt             sphere / tube / ring geometry, GPU buffers
+  globe/GlMath.kt             allocation-free quaternion/matrix helpers
+  ui/Theme.kt                 palette, Inter Tight, icons (v12 SVG paths)
+  ui/Components.kt            formatting, cards, live traffic graph
+  ui/HomeScreen.kt            Home
+  ui/OtherScreens.kt          Routes, Activity, Settings
+app/src/main/assets/earth/    rez_day_4k.jpg, rez_lights_4k.jpg (NASA EO derived),
+                              rez_mask_2k.png (land mask from the day map + procedural clouds)
+app/src/main/assets/licenses/InterTight-OFL.txt
+app/src/main/res/font/inter_tight_{300,400,500,600}.ttf
+app/src/main/res/xml/rez_file_paths.xml
+app/src/main/res/mipmap-xxhdpi, mipmap-xxxhdpi, drawable-xxhdpi (new densities)
+.github/workflows/android-apk.yml, .github/scripts/screenshots.sh
+README.md (REZ), README.strongswan.md (original), docs/REZ_IMPLEMENTATION.md
+```
+
+## 3. Files modified
+
+```
+src/frontends/android/build.gradle            Kotlin 2.4.21 + Compose compiler plugin
+src/frontends/android/app/build.gradle        compose plugin, applicationId com.rez.vpn,
+                                              minSdk 24 (Compose), Java 17, Compose deps,
+                                              -PrezSkipNative switch
+src/frontends/android/.gitignore              .kotlin/
+app/src/main/AndroidManifest.xml              RezActivity launcher, licenses activity,
+                                              FileProvider, provider authority from
+                                              applicationId, ZXing orientation, GLES2
+app/src/main/jni/libandroidbridge/backend/android_service.{c,h}
+                                              TUN byte/packet counters (atomic)
+app/src/main/jni/libandroidbridge/charonservice.c   JNI getTrafficCounters()
+logic/CharonVpnService.java                   native decl, notification traffic + refresh,
+                                              intents open RezActivity
+logic/StrongSwanApplication.java              VpnRepository.init()
+data/LogContentProvider.java                  authority from applicationId
+ui/VpnProfileImportActivity.java              records import + location, opens RezActivity
+ui/VpnTileService.java                        opens RezActivity
+res/values*/strings.xml (app name), res/values/colors.xml, res/values/styles.xml,
+launcher + notification icons (REZ ring)
+scripts/test.sh                               ANDROID_GRADLE_TASKS / ANDROID_GRADLE_ARGS
+.github/workflows/*                           upstream workflows removed
+```
+
+## 4. Rendering architecture
+
+A full-screen `GLSurfaceView` sits behind the Compose UI. Compose reports the
+bounds of the globe slot; the renderer maps a 30° perspective camera into that
+slot (projection post-multiplied with a slot→screen NDC transform) so glows can
+extend past the slot without clipping. Draw order: Earth (opaque, depth write)
+→ additive layers with depth test (particles, links, city dots, atmosphere
+shell, bloom billboard, HUD axis, orbit tubes, HUD rings/ticks, route arc,
+surface pulse rings, one batched point-sprite draw for nodes/trails/markers)
+→ core billboard + rings without depth test → the space gradient composited
+*under* everything with `ONE_MINUS_DST_ALPHA` (same result as the transparent
+WebGL canvas over the CSS background of the demo; falls back to drawing the
+background first when the surface has no alpha). The Earth shader is a direct
+port of the v12 shader including sRGB decode/encode. All meshes/textures are
+created once; per frame only uniforms and one small sprite buffer are updated
+(no allocations). If GL setup fails, a Compose Canvas fallback globe is shown.
+
+## 5. Animation system
+
+`GlobeClock` (process singleton) holds the elapsed time and all phases (Earth
+spin, node phases, HUD phase, arc progress…). Phases are integrated with the
+frame delta (clamped after pauses), so speed changes never jump and nothing
+restarts on recomposition, state change, tab change or activity recreation.
+State levels (`conn`, `on`, `turn`) ramp towards targets (0.6 s activate,
+0.8 s connected, 1.6 s calm-down, 2.5 s turn, 1.8 s arc). Visual values come
+from `GlobePresets` (DISCONNECTED / CONNECTING / CONNECTED) blended by these
+levels. Timings (`AnimationConfig`): Earth 60 s, orbits 20/30/45 s, HUD 40 s,
+breathing 4 s idle / 2.5 s active, core pulse 1.5 s connecting / 3 s connected.
+Rendering is driven by Choreographer only while the activity is resumed and
+Home is visible; low power mode renders every second vsync, drops particles and
+links, uses a coarser sphere and half-resolution textures (auto-enabled in
+battery saver).
+
+## 6. VPN integration
+
+`VpnRepository` binds `VpnStateService` and maps State/ErrorState to
+NO_PROFILE / DISCONNECTED / CONNECTING / CONNECTED / DISCONNECTING / ERROR.
+Connect = strongSwan's `VpnProfileControlActivity` (START_PROFILE: VPN
+permission, password prompt, notification permission); disconnect =
+`VpnStateService.disconnect()`. Taps while connecting cancel, so no parallel
+attempts. Statistics: `CharonVpnService.getTrafficCounters()` returns
+plaintext bytes/packets written to / read from the TUN device for the current
+connection (reset when a connection is initiated), sampled every second
+(EMA-smoothed rates, 60-sample ring buffer). Latency: ICMP echo to the server
+through the tunnel every 4 s while the UI is visible.
+
+## 7. State transitions
+
+idle → connecting: pill/label switch immediately, activity level ramps up in
+0.6 s (core pulse, brighter orbits, moving nodes with trails, breathing
+atmosphere, HUD faster), globe turns to Iran in 2.5 s, then the arc draws.
+connecting → connected: "connected" level ramps in 0.8 s (stable core,
+brighter atmosphere, links), arc head loops, chain lights up, stats/graph go
+live. connected → disconnecting → disconnected: everything ramps down over
+1.6 s, arc fades in 1 s, globe slerps back into its idle spin (2.5 s).
+Error: same calm-down, error text + retry countdown in the status line.
+
+## 8. Missing backend capabilities
+
+* strongSwan exposes no traffic statistics → added native TUN counters (they
+  count plaintext IP bytes inside the tunnel, not ESP/UDP overhead).
+* No latency measurement in strongSwan → ICMP echo through the tunnel; shows
+  "–" if the server doesn't answer ping.
+* No server location in strongSwan profiles → optional `"location"` object in
+  the .sswan JSON, otherwise a known city name in the profile name/host
+  (offline table). Manual profiles have no location.
+* No connection history → recorded locally by the app (only sessions that end
+  while the app process exists).
+* No automatic route selection → the route card shows IMPORTED/MANUAL instead
+  of "AUTO" (spec: don't claim features that don't exist).
+
+## 9. Limitations
+
+* Debug build only (unsigned for release); application id `com.rez.vpn`.
+* minSdk raised 23 → 24 (required by Compose 1.12).
+* Cloud layer of the demo came from an unlicensed texture; replaced by a
+  procedural cloud mask (subtle difference).
+* Point sprite sizes are clamped to the GPU's maximum point size.
+* No QR scanner on devices without camera (other import paths work).
+
+## 10–13. Build, tests, performance, how to build
+
+See README.md. CI: `.github/workflows/android-apk.yml` (jobs: kotlin quick
+check, apk with native libs for armeabi-v7a/arm64-v8a/x86/x86_64, emulator
+screenshots on API 34 x86_64 / SwiftShader).
