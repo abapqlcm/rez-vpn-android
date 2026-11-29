@@ -111,6 +111,8 @@ shot 10_connecting 1
 shot 11_connecting_arc 3
 shot 11b_connecting_arc 1
 shot 12_connecting_later 4
+shot 12b_connecting_later 6
+shot 12c_connecting_later 6
 adb shell cmd statusbar expand-notifications ; shot 13_notification_connecting 2
 adb shell cmd statusbar collapse ; sleep 1
 # the TEST-NET address never answers: charon gives up after its retransmits

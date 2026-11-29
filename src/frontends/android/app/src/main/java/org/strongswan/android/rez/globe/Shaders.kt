@@ -151,7 +151,7 @@ void main() {
   vec3 nw = normalize(mix(n0, n, 0.08));
   vec3 h = normalize(uL + v);
   float nh = max(dot(nw, h), 0.0);
-  float spec = pow(nh, 420.0) * 1.8 + pow(nh, 90.0) * 0.10;
+  float spec = pow(nh, 500.0) * 0.9 + pow(nh, 120.0) * 0.07;
   float fresW = 0.02 + 0.98 * pow(fr, 5.0);
   col += vec3(1.0, 0.95, 0.86) * spec * water * day * (0.6 + 0.4 * fresW);
   /* sky reflection on water towards the limb */
