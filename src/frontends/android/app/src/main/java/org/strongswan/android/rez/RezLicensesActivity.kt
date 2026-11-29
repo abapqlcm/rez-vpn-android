@@ -82,8 +82,7 @@ class RezLicensesActivity : ComponentActivity() {
                 "Observatory, Black Marble / Earth at Night 2016. Relief, ocean depth and water mask derived " +
                 "from the NASA Earth Observatory topography and bathymetry maps (Jesse Allen, NASA Earth " +
                 "Observatory, using data from the GEBCO_08 Grid, General Bathymetric Chart of the Oceans). " +
-                "NASA imagery is public domain; NASA does not endorse this app. Cloud mask generated " +
-                "procedurally for this app.",
+                "NASA imagery is public domain; NASA does not endorse this app.",
             "Server location" to "When a profile has no location, the server address is looked up with " +
                 "public GeoIP services (ipwho.is, GeoJS, IP.SB, ipapi.co, ipinfo.io). Only the server address " +
                 "is sent.",

@@ -8,8 +8,32 @@ APK=$(ls apk/*.apk | head -1)
 PKG=com.rez.vpn
 adb install -r -g "$APK" || exit 0
 adb shell settings put global window_animation_scale 1
-shot() { sleep "${2:-2}"; adb exec-out screencap -p > "shots/$1.png"; }
+# the software GPU of the emulator is slow: never let a system "isn't
+# responding" dialog cover the app
+adb shell settings put global hide_error_dialogs 1
+dismiss_anr() {
+  for i in 1 2 3; do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+    adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1
+    grep -q "t responding" ui.xml || return 0
+    B=$(python3 - <<'PY'
+import re
+x=open('ui.xml',encoding='utf-8').read()
+for key in ('Wait','Close app'):
+    for m in re.finditer(r'<node [^>]*>', x):
+        n=m.group(0)
+        if 'text="%s"'%key in n:
+            b=re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',n)
+            x1,y1,x2,y2=map(int,b.groups()); print((x1+x2)//2,(y1+y2)//2); raise SystemExit
+PY
+)
+    [ -n "$B" ] && adb shell input tap $B
+    sleep 1
+  done
+}
+shot() { sleep "${2:-2}"; dismiss_anr; adb exec-out screencap -p > "shots/$1.png"; }
 tap_desc() {
+  dismiss_anr
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
   adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1
   B=$(python3 - "$1" <<'PY'

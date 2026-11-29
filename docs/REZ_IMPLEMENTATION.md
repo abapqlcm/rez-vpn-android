@@ -156,7 +156,8 @@ Error: same calm-down, error text + retry countdown in the status line.
   "–" if the server doesn't answer ping.
 * No server location in strongSwan profiles → optional `"location"` object in
   the .sswan JSON, otherwise a known city name in the profile name/host
-  (offline table). Manual profiles have no location.
+  (offline table), otherwise GeoIP of the server address. Manual profiles have
+  no location.
 * No connection history → recorded locally by the app (only sessions that end
   while the app process exists).
 * No automatic route selection → the route card shows IMPORTED/MANUAL instead
@@ -170,6 +171,42 @@ Error: same calm-down, error text + retry countdown in the status line.
   procedural cloud mask (subtle difference).
 * Point sprite sizes are clamped to the GPU's maximum point size.
 * No QR scanner on devices without camera (other import paths work).
+
+## 9b. Update 2026-11-30 (real phone feedback)
+
+* **Server location / route arc**: profiles without a location (e.g. the
+  server is an IP address) are located with GeoIP (`data/GeoIp.kt`): DNS →
+  public IP → HTTPS GeoIP services in turn (ipwho.is, GeoJS, IP.SB, ipapi.co,
+  ipinfo.io), cached per host (30 days; failures retried after 10 min and
+  again through the tunnel once connected).  Offline fallbacks: cloud region
+  codes in the host / reverse DNS name (`eu-north-1` → Stockholm), city names,
+  ccTLD → country level location.  Applies to imported profiles (manual
+  profiles still show no location, as specified).  The import screen shows and
+  stores the location.  Subtitle: "Stockholm • IKEv2".
+* **Route arc**: thicker core tube with flowing pulses (also while
+  connecting) + a wide soft glow tube + a larger glowing head.
+* **Earth**: Blue Marble NG *with topography and bathymetry* (July) at 8192 ×
+  4096, ETC2 compressed with full mip chain (KTX 1.1; levels above
+  GL_MAX_TEXTURE_SIZE are skipped, low power mode drops one level); relief
+  normal map 4096 × 2048 (east/north/up) computed from the NASA/GEBCO_08
+  topography + bathymetry maps; city lights 4K ETC2; 2K mask (water for
+  specular, land, procedural clouds).  Shader: real sun lighting with a soft
+  terminator and reddening, relief shading, sun glint + sky reflection on
+  water, night side city lights, limb in-scattering, REZ rim glow.  OpenGL ES 3
+  context (ETC2) with ES 2 fallback (4K JPEG day map, no relief).  Textures are
+  rebuilt with `src/frontends/android/tools/earth/build_textures.py`.
+* **Notification**: adaptive units (B/KB/MB/GB) and the chronometer keeps the
+  connection start time (it restarted on every 2 s refresh before).
+* **Import**: `VpnProfileImportActivity` keeps all parsing, validation and
+  certificate handling but renders the REZ Compose screen
+  (`ui/ImportScreen.kt`): profile card (name, server, GeoIP location, type),
+  username, password with show/hide, warnings, certificates, Import button.
+  QR and subscription links use the same screen; the link dialog, delete
+  confirmation and the new manual entry screen (`RezManualProfileActivity`,
+  IKEv2 EAP; "Advanced settings & certificates" opens strongSwan's editor) are
+  REZ styled.  strongSwan's dialogs (password prompt, errors, confirmations)
+  use the `RezAlertDialog` theme; remaining strongSwan screens use the REZ
+  colors and Inter Tight.
 
 ## 10–13. Build, tests, performance, how to build
 

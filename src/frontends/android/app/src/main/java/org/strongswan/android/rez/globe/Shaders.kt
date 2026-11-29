@@ -132,7 +132,6 @@ void main() {
   vec4 m = texture2D(uMask, vUv);
   float water = smoothstep(0.35, 0.75, m.r);
   float land = 1.0 - water;
-  float cl = texture2D(uMask, vUv + vec2(uCloud, 0.0)).b;
   float ndl0 = dot(n0, uL);
   float ndl = dot(n, uL);
   float day = smoothstep(-0.20, 0.30, ndl0);
@@ -152,19 +151,15 @@ void main() {
   vec3 nw = normalize(mix(n0, n, 0.08));
   vec3 h = normalize(uL + v);
   float nh = max(dot(nw, h), 0.0);
-  float spec = pow(nh, 140.0) * 2.2 + pow(nh, 22.0) * 0.16;
+  float spec = pow(nh, 420.0) * 1.8 + pow(nh, 90.0) * 0.10;
   float fresW = 0.02 + 0.98 * pow(fr, 5.0);
   col += vec3(1.0, 0.95, 0.86) * spec * water * day * (0.6 + 0.4 * fresW);
   /* sky reflection on water towards the limb */
-  col += vec3(0.05, 0.16, 0.38) * fresW * water * (0.25 + 0.75 * day) * 0.5;
-
-  /* subtle clouds (procedural) */
-  float cc = smoothstep(0.55, 0.95, cl) * 0.16;
-  col = mix(col, vec3(0.82, 0.88, 0.96) * (0.05 + sun * 1.05), cc);
+  col += vec3(0.05, 0.16, 0.38) * fresW * water * (0.25 + 0.75 * day) * 0.25;
 
   /* city lights on the night side (faint on the day side) */
   float night = 1.0 - day;
-  vec3 lights = toLin(texture2D(uNight, vUv).rgb) * (1.4 + 1.2 * uLit) * (1.0 - cl * 0.4) * uLights;
+  vec3 lights = toLin(texture2D(uNight, vUv).rgb) * (1.4 + 1.2 * uLit) * uLights;
   col += lights * mix(0.10, 1.0, night * night);
   vec2 cu = vUv * vec2(900.0, 450.0);
   vec2 ci = floor(cu);
