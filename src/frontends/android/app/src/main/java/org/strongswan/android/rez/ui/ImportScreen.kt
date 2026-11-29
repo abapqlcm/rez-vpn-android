@@ -166,6 +166,8 @@ fun ImportScreen(m: ImportUiModel) {
     }
 }
 
+private val SmallSpinner: @Composable () -> Unit = { RezSpinner(18.dp) }
+
 @Composable
 private fun ImportForm(m: ImportUiModel, modifier: Modifier) {
     Column(modifier.fillMaxWidth()) {
@@ -211,7 +213,7 @@ private fun ImportForm(m: ImportUiModel, modifier: Modifier) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(RezColors.Line))
                 Spacer(Modifier.height(4.dp))
                 InfoRow(RezFormIcons.Server, "Server", m.server)
-                val spinner: (@Composable () -> Unit)? = if (m.locating) @Composable { RezSpinner(18.dp) } else null
+                val spinner: (@Composable () -> Unit)? = if (m.locating) SmallSpinner else null
                 InfoRow(
                     RezIcons.Pin, "Location",
                     m.locationLabel() ?: if (m.locating) "Locating server\u2026" else "Unknown",
