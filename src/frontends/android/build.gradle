@@ -1,0 +1,20 @@
+buildscript {
+    repositories {
+        mavenCentral()
+        google()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:9.4.1'
+        // REZ VPN: Kotlin + Jetpack Compose UI (AGP 9 compiles Kotlin natively;
+        // pin the Kotlin version and add the matching Compose compiler plugin)
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21'
+        classpath 'org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.4.21'
+    }
+}
+
+allprojects {
+    repositories {
+        mavenCentral()
+        google()
+    }
+}

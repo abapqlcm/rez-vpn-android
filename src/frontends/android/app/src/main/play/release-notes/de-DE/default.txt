@@ -1,0 +1,13 @@
+# 2.6.3 #
+
+- Verbessert das Verhalten bei Wechseln zwischen verschiedenen Netzwerken
+
+# 2.6.2 #
+
+- Fixt randlose Anzeige von Settings und App-Auswahl
+
+# 2.6.1 #
+
+- Aktualisiert OpenSSL, um ML-KEM zu unterstützen (muss explizit in Proposal konfiguriert werden)
+- Behebt eine Schwachstelle im eap-mschapv2 Plugin
+- Korrigiert den Dateinamen beim Log-Export

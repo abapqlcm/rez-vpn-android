@@ -1,0 +1,13 @@
+# 2.6.3 #
+
+- Improves the behavior when roaming between different networks
+
+# 2.6.2 #
+
+- Fix edge-to-edge layout issues with settings and app selection
+
+# 2.6.1 #
+
+- Update OpenSSL to support ML-KEM (requires explicit configuration in proposals)
+- Fix vulnerability in eap-mschapv2 plugin
+- Fix filename when exporting the log

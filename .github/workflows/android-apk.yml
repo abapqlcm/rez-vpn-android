@@ -1,0 +1,126 @@
+# REZ VPN: build the debug APK (Kotlin/Compose UI + native strongSwan charon)
+# Based on strongSwan's upstream Android CI (NDK + OpenSSL build via scripts/test.sh).
+name: Android APK
+
+on:
+  push:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # quick Kotlin/Java compile check without the native code
+  kotlin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: 25
+          cache: 'gradle'
+      - name: Compile app (no native libs)
+        working-directory: src/frontends/android
+        run: ./gradlew assembleDebug -PrezSkipNative --stacktrace -Dorg.gradle.jvmargs='-Xmx4g -XX:MaxMetaspaceSize=2g'
+
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      TEST: android
+      OS_NAME: linux
+      CC: gcc
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_COMPRESS: true
+      CCACHE_MAXSIZE: 400M
+      # since the NDK might be newly installed, we have to use this to avoid cache misses
+      CCACHE_COMPILERCHECK: content
+      ANDROID_GRADLE_TASKS: assembleDebug
+      ANDROID_GRADLE_ARGS: --stacktrace
+    steps:
+      - uses: actions/checkout@v6
+      # make sure the NDK we reference is installed and exported so we can use it to build OpenSSL
+      - name: Install NDK
+        id: ndk-install
+        run: |
+          NDK_VERSION=$(grep "ndkVersion" src/frontends/android/app/build.gradle | sed -e 's/.*"\(.*\)"/\1/')
+          echo Using NDK ${NDK_VERSION}
+          yes | ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --install "ndk;${NDK_VERSION}" > /dev/null
+          echo "ANDROID_NDK_ROOT=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "NDK_VERSION=${NDK_VERSION}" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: 25
+          cache: 'gradle'
+      - name: Restore OpenSSL (libcrypto for all ABIs)
+        id: openssl-cache
+        uses: actions/cache@v5
+        with:
+          path: src/frontends/android/app/src/main/jni/openssl
+          key: openssl-android-${{ steps.ndk-install.outputs.NDK_VERSION }}-${{ hashFiles('src/frontends/android/openssl/**', 'scripts/test.sh') }}
+      - uses: actions/cache@v5
+        with:
+          path: ~/.cache/ccache
+          key: ccache-rez-android-${{ github.sha }}
+          restore-keys: ccache-rez-android-
+      - name: Install dependencies
+        run: |
+          sudo apt-get install -qq ccache
+          echo "PATH=/usr/lib/ccache:$PATH" >> $GITHUB_ENV
+          ./scripts/test.sh deps
+      - name: Build OpenSSL
+        if: steps.openssl-cache.outputs.cache-hit != 'true'
+        env:
+          ANDROID_NDK_ROOT: ${{ steps.ndk-install.outputs.ANDROID_NDK_ROOT }}
+        run: ./scripts/test.sh build-deps
+      - name: Build debug APK (charon + app)
+        env:
+          ANDROID_NDK_ROOT: ${{ steps.ndk-install.outputs.ANDROID_NDK_ROOT }}
+        run: |
+          ccache -z
+          ./scripts/test.sh
+          ccache -s
+      - name: List APK
+        run: |
+          ls -la src/frontends/android/app/build/outputs/apk/debug/
+          unzip -l src/frontends/android/app/build/outputs/apk/debug/*.apk | grep -E "\.so$|assets/earth" || true
+      - uses: actions/upload-artifact@v6
+        with:
+          name: rez-vpn-debug-apk
+          path: src/frontends/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+  # optional: screenshots on an emulator (no VPN server is contacted except a
+  # TEST-NET documentation address that is never routed)
+  screenshots:
+    needs: apk
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          name: rez-vpn-debug-apk
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run emulator and take screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash .github/scripts/screenshots.sh
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: rez-vpn-screenshots
+          path: shots/
