@@ -50,13 +50,19 @@ shot 07_home_profile 4
 tap_desc "Connect"
 sleep 3
 shot 08_after_connect_tap 1
-# VPN permission dialog, then the password prompt of the EAP profile
-tap_desc "OK" ; sleep 3
+# password prompt of the EAP profile, then Android's VPN permission dialog
 shot 09a_prompt 1
 adb shell input text test ; sleep 1
-tap_desc "Connect" ; sleep 2
-shot 09_connecting 2
-shot 10_connecting_later 4
-shot 11_state_after_15s 10
+tap_desc "CONNECT" || tap_desc "Connect"
+sleep 3
+shot 09b_permission 1
+tap_desc "OK" ; sleep 1
+shot 10_connecting 1
+shot 11_connecting_arc 3
+shot 12_connecting_later 5
+adb shell cmd statusbar expand-notifications ; shot 13_notification_connecting 2
+adb shell cmd statusbar collapse ; sleep 1
+# the TEST-NET address never answers: charon gives up after its retransmits
+shot 14_after_timeout 170
 adb logcat -d | grep -iE "rez|charon|AndroidRuntime" | tail -200 > shots/logcat.txt
 exit 0

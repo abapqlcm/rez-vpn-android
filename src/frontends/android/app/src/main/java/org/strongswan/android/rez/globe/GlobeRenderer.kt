@@ -237,6 +237,9 @@ class GlobeRenderer(
     }
 
     private fun setup() {
+        /* a new EGL context: buffers of an old context are gone, never delete them by id */
+        arcMesh = null
+        routeBuilt = false
         val range = FloatArray(2)
         GLES20.glGetFloatv(GLES20.GL_ALIASED_POINT_SIZE_RANGE, range, 0)
         maxPointSize = max(16f, range[1])
