@@ -52,7 +52,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -187,19 +192,43 @@ private fun Header(texts: StatusTexts, conn: ConnState, onOpenSettings: () -> Un
     }
 }
 
-/** ring logo with a very subtle breathing glow */
+/**
+ * REZ shield logo (the panel's shield + keyhole, recoloured cyan -> teal) with
+ * a very subtle breathing glow
+ */
 @Composable
 fun Logo(size: Float = 30f) {
     val inf = rememberInfiniteTransition(label = "logo")
     val glow by inf.animateFloat(0.55f, 0.85f, infiniteRepeatable(tween(3200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "glow")
+    val sw = if (size >= 40f) 1.5f else 1.6f
     Canvas(Modifier.size(size.dp)) {
-        val c = center
-        val r = this.size.minDimension / 2f
-        drawCircle(Brush.radialGradient(listOf(RezColors.Cyan.copy(alpha = 0.45f * glow), Color.Transparent), c, r * 1.25f), r * 1.25f, c)
-        drawCircle(RezColors.Cyan, r - 1.25.dp.toPx(), c, style = Stroke(2.5.dp.toPx()))
-        drawCircle(Brush.radialGradient(listOf(RezColors.Cyan.copy(alpha = glow), Color.Transparent), c, r * 0.6f), r * 0.6f, c)
-        drawCircle(RezColors.Cyan, 4.5.dp.toPx(), c)
+        val s = this.size.minDimension / 24f
+        val ox = (this.size.width - 24f * s) / 2f
+        val oy = (this.size.height - 24f * s) / 2f
+        val grad = Brush.linearGradient(
+            listOf(Color(0xFF8EEAFF), Color(0xFF2FF0C0)),
+            start = Offset(ox + 4f * s, oy + 2f * s), end = Offset(ox + 20f * s, oy + 22f * s)
+        )
+        /* soft glow behind the mark */
+        drawCircle(
+            Brush.radialGradient(listOf(RezColors.Cyan.copy(alpha = 0.30f * glow), Color.Transparent), Offset(ox + 12f * s, oy + 11f * s), 13f * s),
+            13f * s, Offset(ox + 12f * s, oy + 11f * s)
+        )
+        translate(ox, oy) {
+            scale(s, s, pivot = Offset.Zero) {
+                drawPath(ShieldPaths.shield, RezColors.Cyan.copy(alpha = 0.18f * glow), style = Stroke(sw * 2.6f, join = StrokeJoin.Round))
+                drawPath(ShieldPaths.shield, grad, style = Stroke(sw, join = StrokeJoin.Round))
+                drawCircle(grad, 2.2f, Offset(12f, 10f), style = Stroke(sw))
+                drawPath(ShieldPaths.keyhole, Color(0xFF8EEAFF))
+            }
+        }
     }
+}
+
+/** shield logo paths in a 24 x 24 box (vpn-panel panel/templates/_logo.html) */
+object ShieldPaths {
+    val shield: Path = PathParser().parsePathString("M12 2l8 3v6c0 5-3.4 8.6-8 11C7.4 19.6 4 16 4 11V5z").toPath()
+    val keyhole: Path = PathParser().parsePathString("M12 12l-1 3h2z").toPath()
 }
 
 @Composable

@@ -31,6 +31,8 @@ object GlMath {
     fun lin(t: Float, a: Float, b: Float) = clamp((t - a) / (b - a))
     /** ease in-out cubic */
     fun eio(x: Float): Float = if (x < 0.5f) 4f * x * x * x else 1f - (-2f * x + 2f).pow(3) / 2f
+    /** ease in-out quad */
+    fun eioQuad(x: Float): Float = if (x < 0.5f) 2f * x * x else 1f - (-2f * x + 2f).pow(2) / 2f
     /** ease out cubic */
     fun eo(x: Float): Float = 1f - (1f - x).pow(3)
 

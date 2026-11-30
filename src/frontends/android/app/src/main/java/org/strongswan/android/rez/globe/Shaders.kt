@@ -299,6 +299,28 @@ void main() {
 }
 """
 
+    /* polar / inclined orbit light lines with comet heads (connected only) */
+    val POLAR_FS = PREC + """
+uniform float uT;
+uniform float uA;
+uniform float uDr;
+uniform vec3 uColor;
+varying vec2 vUv;
+varying vec3 vN;
+varying vec3 vV;
+void main() {
+  float d1 = fract(uDr * (uT - vUv.x));
+  float d2 = fract(uDr * (uT + 0.5 - vUv.x));
+  float tail = exp(-d1 * 5.5) + 0.55 * exp(-d2 * 7.0);
+  float e1 = d1 * 90.0; float e2 = d2 * 90.0;
+  float hd = exp(-e1 * e1) * 1.6 + exp(-e2 * e2) * 0.9;
+  float g = 0.16 + tail * 0.95 + hd;
+  float edge = pow(max(dot(vN, vV), 0.0), 0.7);
+  vec3 col = mix(uColor, vec3(0.92, 1.0, 1.0), clamp(hd * 0.7, 0.0, 1.0));
+  gl_FragColor = vec4(col * g * uA * 1.7 * edge, g * uA * edge);
+}
+"""
+
     /* ---------------- route arc Tehran -> server ---------------- */
     val ARC_FS = PREC + """
 uniform float uP;

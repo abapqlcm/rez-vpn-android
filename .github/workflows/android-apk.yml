@@ -24,6 +24,15 @@ jobs:
       - name: Compile app (no native libs)
         working-directory: src/frontends/android
         run: ./gradlew assembleDebug -PrezSkipNative --stacktrace -Dorg.gradle.jvmargs='-Xmx4g -XX:MaxMetaspaceSize=2g'
+      - name: Unit tests (subscription links)
+        working-directory: src/frontends/android
+        run: ./gradlew testDebugUnitTest -PrezSkipNative --tests 'org.strongswan.android.rez.*' --stacktrace -Dorg.gradle.jvmargs='-Xmx4g -XX:MaxMetaspaceSize=2g'
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: rez-unit-test-report
+          path: src/frontends/android/app/build/reports/tests/
+          if-no-files-found: ignore
 
   apk:
     runs-on: ubuntu-latest

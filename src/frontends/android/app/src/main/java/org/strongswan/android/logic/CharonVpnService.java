@@ -39,6 +39,9 @@ import android.os.ParcelFileDescriptor;
 import android.security.KeyChain;
 import android.security.KeyChainException;
 import android.system.OsConstants;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.util.Log;
 
 import org.strongswan.android.R;
@@ -52,6 +55,7 @@ import org.strongswan.android.logic.VpnStateService.State;
 import org.strongswan.android.logic.imc.ImcState;
 import org.strongswan.android.logic.imc.RemediationInstruction;
 import org.strongswan.android.rez.RezActivity;
+import org.strongswan.android.rez.data.ProfileLocations;
 import org.strongswan.android.ui.VpnProfileControlActivity;
 import org.strongswan.android.utils.Constants;
 import org.strongswan.android.utils.IPRange;
@@ -495,12 +499,13 @@ public class CharonVpnService extends VpnService implements Runnable, VpnStateSe
 				case CONNECTING:
 					s = R.string.state_connecting;
 					builder.setSmallIcon(R.drawable.ic_notification_connecting);
-					builder.setColor(ContextCompat.getColor(this, R.color.warning_text));
+					builder.setColor(ContextCompat.getColor(this, R.color.rez_cyan));
 					add_action = true;
 					break;
 				case CONNECTED:
 					s = R.string.state_connected;
-					builder.setColor(ContextCompat.getColor(this, R.color.success_text));
+					/* REZ VPN: app accent (cyan) */
+					builder.setColor(ContextCompat.getColor(this, R.color.rez_cyan));
 					/* REZ VPN: the notification is rebuilt every 2 s for the
 					 * traffic, keep the time of the connection so the
 					 * chronometer doesn't restart */
@@ -535,11 +540,36 @@ public class CharonVpnService extends VpnService implements Runnable, VpnStateSe
 				intent.setAction(VpnProfileControlActivity.DISCONNECT);
 				PendingIntent pending = PendingIntent.getActivity(getApplicationContext(), 0, intent,
 																  flags);
-				builder.addAction(R.drawable.ic_notification_disconnect, getString(R.string.disconnect), pending);
+				/* REZ VPN: cyan action label (where the system honours it) */
+				SpannableString label = new SpannableString(getString(R.string.disconnect));
+				label.setSpan(new ForegroundColorSpan(ContextCompat.getColor(this, R.color.rez_cyan)), 0,
+							  label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+				builder.addAction(R.drawable.ic_notification_disconnect, label, pending);
 			}
 			if (error == ErrorState.NO_ERROR)
 			{
-				builder.setContentText(show_traffic ? formatTraffic() : name);
+				if (show_traffic)
+				{	/* REZ VPN: live speed, expanded view adds "Stockholm • IKEv2" */
+					String speed = formatSpeed();
+					builder.setContentText(speed);
+					String where = null;
+					try
+					{
+						where = ProfileLocations.notificationLine(this,
+								profile != null && profile.getUUID() != null ? profile.getUUID().toString() : null,
+								profile != null ? profile.getGateway() : null);
+					}
+					catch (Exception e)
+					{
+						/* no location */
+					}
+					builder.setStyle(new NotificationCompat.BigTextStyle()
+						.bigText(where != null ? speed + "\n" + where : speed));
+				}
+				else
+				{
+					builder.setContentText(name);
+				}
 			}
 			builder.setPublicVersion(buildNotification(true));
 		}
@@ -549,6 +579,73 @@ public class CharonVpnService extends VpnService implements Runnable, VpnStateSe
 														  flags);
 		builder.setContentIntent(pending);
 		return builder.build();
+	}
+
+	/* REZ VPN: live speed of the current connection (bytes delta / elapsed) */
+	private long mSpeedLastRx = -1, mSpeedLastTx = -1, mSpeedLastNanos;
+	private double mSpeedRx, mSpeedTx;
+
+	/**
+	 * REZ VPN: sample the TUN counters and update the live speed, called once
+	 * per second while connected
+	 */
+	private void sampleSpeed()
+	{
+		long[] counters = null;
+		try
+		{
+			counters = getTrafficCounters();
+		}
+		catch (UnsatisfiedLinkError e)
+		{
+			/* not available */
+		}
+		long now = System.nanoTime();
+		if (counters == null || counters.length < 2)
+		{
+			resetSpeed();
+			return;
+		}
+		if (mSpeedLastRx >= 0 && counters[0] >= mSpeedLastRx && counters[1] >= mSpeedLastTx)
+		{
+			double sec = (now - mSpeedLastNanos) / 1e9;
+			if (sec > 0.05)
+			{
+				mSpeedRx = (counters[0] - mSpeedLastRx) / sec;
+				mSpeedTx = (counters[1] - mSpeedLastTx) / sec;
+			}
+		}
+		else
+		{	/* first sample or counters were reset (new connection) */
+			mSpeedRx = 0;
+			mSpeedTx = 0;
+		}
+		mSpeedLastRx = counters[0];
+		mSpeedLastTx = counters[1];
+		mSpeedLastNanos = now;
+	}
+
+	private void resetSpeed()
+	{
+		mSpeedLastRx = -1;
+		mSpeedLastTx = -1;
+		mSpeedRx = 0;
+		mSpeedTx = 0;
+	}
+
+	/**
+	 * REZ VPN: "↓ 1.24 MB/s   ↑ 0.31 MB/s" (1 MB = 1024 * 1024 bytes, like the app)
+	 */
+	private String formatSpeed()
+	{
+		return formatSpeed(mSpeedRx, mSpeedTx);
+	}
+
+	static String formatSpeed(double rxBytesPerSec, double txBytesPerSec)
+	{
+		return String.format(Locale.US, "\u2193 %.2f MB/s   \u2191 %.2f MB/s",
+							 Math.max(0, rxBytesPerSec) / (1024.0 * 1024.0),
+							 Math.max(0, txBytesPerSec) / (1024.0 * 1024.0));
 	}
 
 	/**
@@ -615,6 +712,7 @@ public class CharonVpnService extends VpnService implements Runnable, VpnStateSe
 			if (mShowNotification && service != null && service.getState() == State.CONNECTED &&
 				service.getErrorState() == ErrorState.NO_ERROR)
 			{
+				sampleSpeed();
 				NotificationManager manager = (NotificationManager)getSystemService(Context.NOTIFICATION_SERVICE);
 				manager.notify(VPN_STATE_NOTIFICATION_ID, buildNotification(false));
 				mHandler.postDelayed(this, TRAFFIC_UPDATE_INTERVAL);
@@ -622,7 +720,7 @@ public class CharonVpnService extends VpnService implements Runnable, VpnStateSe
 		}
 	};
 
-	private static final long TRAFFIC_UPDATE_INTERVAL = 2000;
+	private static final long TRAFFIC_UPDATE_INTERVAL = 1000;
 
 	/** REZ VPN: wall clock time the current connection was established, 0 if not connected */
 	private volatile long mConnectedSince;
@@ -638,6 +736,11 @@ public class CharonVpnService extends VpnService implements Runnable, VpnStateSe
 		if (mService == null || mService.getState() != State.CONNECTED)
 		{
 			mConnectedSince = 0;
+			resetSpeed();
+		}
+		else if (mSpeedLastRx < 0)
+		{	/* first sample right away so the next one shows a real speed */
+			sampleSpeed();
 		}
 		if (mHandler != null)
 		{

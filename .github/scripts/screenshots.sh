@@ -84,6 +84,44 @@ sleep 3
 adb shell am start -W -n $PKG/org.strongswan.android.rez.RezActivity
 shot 06b_home_geoip_profile 5
 
+# 1b) subscription links, served by a local web server on the runner (the
+#     emulator reaches the host as 10.0.2.2): a panel-like /s/<token> page
+#     (HTML + /s/<token>/profile.sswan), a web page without a profile and a 404
+mkdir -p subfix/s/AbC123_x subfix/plain
+cat > subfix/s/AbC123_x/index.html <<'H'
+<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>REZ</title></head><body>
+<button class="cp" data-v="rez">copy</button><button id="pwcp" class="cp" data-v="S3cret-pass">copy</button>
+<a href="/s/AbC123_x/profile.mobileconfig">iOS</a><a href="/s/AbC123_x/profile.sswan">Android</a></body></html>
+H
+cat > subfix/s/AbC123_x/profile.sswan <<'J'
+{"uuid":"5a1d0c2e-9b7f-4e21-8c3d-2f6a7b8c9d01","name":"REZ VPN","type":"ikev2-eap","remote":{"addr":"13.49.94.28","certreq":false},"local":{"eap_id":"rez"}}
+J
+echo '<!doctype html><html><body><p>Welcome</p></body></html>' > subfix/plain/index.html
+(cd subfix && python3 -m http.server 8765 --bind 0.0.0.0 > ../subfix.log 2>&1 &)
+sleep 2
+sub_link() {
+  adb shell am start -W -n $PKG/org.strongswan.android.rez.RezActivity
+  sleep 2
+  tap_desc "Routes"; sleep 2
+  tap_desc "Subscription link"; sleep 2
+  tap_desc "https://" ; sleep 1
+  adb shell input text "$1" ; sleep 1
+  shot "$2_dialog" 1
+  tap_desc "Import"
+}
+sub_link "http://10.0.2.2:8765/s/AbC123_x" 06d_sub_panel
+shot 06d_sub_panel_import 8
+tap_desc "Show password" ; sleep 1
+shot 06e_sub_panel_password 1
+tap_desc "Cancel" ; sleep 2
+sub_link "http://10.0.2.2:8765/plain/" 06f_sub_webpage
+shot 06f_sub_webpage_error 6
+tap_desc "Close" ; sleep 2
+sub_link "http://10.0.2.2:8765/s/missing" 06g_sub_404
+shot 06g_sub_404_error 6
+tap_desc "Close" ; sleep 2
+cp subfix.log shots/subfix_server.log || true
+
 # 2) the test profile that is connected (TEST-NET address, never answers)
 cat > test.sswan <<'J'
 {"uuid":"3f1c6a7e-2b7d-4c8e-9a51-6d2f0b9e1a11","name":"REZ Stockholm (test)","type":"ikev2-eap","remote":{"addr":"192.0.2.1"},"local":{"eap_id":"test"}}
@@ -117,5 +155,21 @@ adb shell cmd statusbar expand-notifications ; shot 13_notification_connecting 2
 adb shell cmd statusbar collapse ; sleep 1
 # the TEST-NET address never answers: charon gives up after its retransmits
 shot 14_after_timeout 170
+# connected look of the globe (debug-only preview extra, no server involved):
+# arc arrival ring/flash at Stockholm and the polar light lines
+adb shell am force-stop $PKG ; sleep 2
+adb shell am start -W -n $PKG/org.strongswan.android.rez.RezActivity --ez rez_preview_connected true
+shot 15a_preview_turning 2
+shot 15b_preview_arc 1
+shot 15c_preview_arrival 1
+shot 15d_preview_arrival 1
+shot 15e_preview_connected 2
+shot 15f_preview_connected 3
+shot 15g_preview_connected 4
+# launcher icon (app drawer)
+adb shell input keyevent KEYCODE_HOME ; sleep 2
+shot 16a_home_launcher 1
+adb shell input swipe 540 1900 540 500 400 ; sleep 2
+shot 16b_app_drawer 2
 adb logcat -d | grep -iE "rez|charon|AndroidRuntime|GeoIp" | tail -300 > shots/logcat.txt
 exit 0

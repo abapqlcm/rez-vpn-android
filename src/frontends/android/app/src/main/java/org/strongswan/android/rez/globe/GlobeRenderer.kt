@@ -26,9 +26,11 @@ import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
@@ -92,6 +94,10 @@ object GlobeClock {
     var headPhase = 0.0
     var ringAPhase = 0.0
     var ringBPhase = 0.0
+    /** seconds since the arc head reached the server (-1 = not arrived) */
+    var arrivedT = -1.0
+    /** seconds since the connection was established (polar light lines) */
+    var connectedT = 0.0
     var lastFrameNanos = 0L
 }
 
@@ -118,6 +124,7 @@ class GlobeRenderer(
     private lateinit var pAxis: GlProgram
     private lateinit var pParticle: GlProgram
     private lateinit var pOrbit: GlProgram
+    private lateinit var pPolar: GlProgram
     private lateinit var pArc: GlProgram
     private lateinit var pArcGlow: GlProgram
     private lateinit var pHud: GlProgram
@@ -134,6 +141,7 @@ class GlobeRenderer(
     private lateinit var axisMesh: Mesh
     private var particleMesh: Mesh? = null
     private val orbitMeshes = arrayOfNulls<Mesh>(3)
+    private val polarMeshes = arrayOfNulls<Mesh>(5)
     private val hudMeshes = arrayOfNulls<Mesh>(3)
     private lateinit var coreRingMesh: Mesh
     private lateinit var surfaceRingMesh: Mesh
@@ -156,7 +164,7 @@ class GlobeRenderer(
     private var gradBloom = 0
 
     /* dynamic sprite batch: x, y, z, size, r, g, b, a */
-    private val maxSprites = 96
+    private val maxSprites = 160
     private val spriteData = FloatArray(maxSprites * 8)
     private lateinit var spriteBuffer: FloatBuffer
     private var spriteVbo = 0
@@ -215,6 +223,24 @@ class GlobeRenderer(
     private val orbitW = floatArrayOf(0.0065f, 0.0055f, 0.0045f)
     private val orbitPer = floatArrayOf(15f, -12f, 8f)
 
+    /* polar + inclined orbit light lines, shown while connected (demo v13):
+       radius, inclination about X, node angle about Y, flow speed (rev/s),
+       visibility period (s), offset, tube radius, colour */
+    private val polarR = floatArrayOf(1.20f, 1.26f, 1.16f, 1.29f, 1.23f)
+    private val polarIncl = floatArrayOf(1.50f, 1.36f, 1.05f, 0.78f, 1.62f)
+    private val polarNode = floatArrayOf(0.55f, -0.75f, 1.55f, -1.9f, 2.6f)
+    private val polarSpd = floatArrayOf(1f / 6.5f, -1f / 7.5f, 1f / 5.5f, -1f / 9f, 1f / 8f)
+    private val polarPeriod = floatArrayOf(7.5f, 8.5f, 6.8f, 9.0f, 7.9f)
+    private val polarOff = floatArrayOf(0.0f, 1.4f, 2.9f, 4.3f, 5.8f)
+    private val polarW = floatArrayOf(0.0042f, 0.0038f, 0.0036f, 0.0034f, 0.0032f)
+    private val polarCol = arrayOf(
+        floatArrayOf(0.498f, 0.902f, 1f), floatArrayOf(0.373f, 0.847f, 1f), floatArrayOf(0.561f, 0.961f, 0.863f),
+        floatArrayOf(0.435f, 0.784f, 1f), floatArrayOf(0.627f, 0.933f, 1f)
+    )
+    private val polarModel = FloatArray(16)
+    /** number of polar lines drawn (fewer in low power mode) */
+    private var polarCount = 5
+
     /* HUD rings (r, w, dash, speed factor, alpha, dots) */
     private val hudR = floatArrayOf(1.52f, 1.58f, 1.64f)
     private val hudW = floatArrayOf(0.004f, 0.0025f, 0.010f)
@@ -261,6 +287,7 @@ class GlobeRenderer(
         pAxis = GlProgram(Shaders.LINE_VS, Shaders.AXIS_FS, "axis")
         pParticle = GlProgram(Shaders.PARTICLE_VS, Shaders.PARTICLE_FS, "particles")
         pOrbit = GlProgram(Shaders.TUBE_VS, Shaders.ORBIT_FS, "orbit")
+        pPolar = GlProgram(Shaders.TUBE_VS, Shaders.POLAR_FS, "polar")
         pArc = GlProgram(Shaders.TUBE_VS, Shaders.ARC_FS, "arc")
         pArcGlow = GlProgram(Shaders.TUBE_VS, Shaders.ARC_GLOW_FS, "arc glow")
         pHud = GlProgram(Shaders.RING_VS, Shaders.HUD_FS, "hud")
@@ -281,6 +308,14 @@ class GlobeRenderer(
                 hudMeshes[i] = Mesh.upload(it.first, 3, it.second, GLES20.GL_TRIANGLES)
             }
             GlMath.matFromEulerXYZ(orbitModel[i], orbitRot[i][0], orbitRot[i][1], orbitRot[i][2])
+        }
+        polarCount = if (low) 3 else 5
+        for (i in 0 until 5) {
+            polarMeshes[i] = if (i < polarCount) {
+                Geometry.orbitTube(polarR[i], polarW[i], if (low) 300 else 600, 6).let {
+                    Mesh.upload(it.first, 8, it.second, GLES20.GL_TRIANGLES)
+                }
+            } else null
         }
         Geometry.ring(0.2f, 0.207f, 96).let { coreRingMesh = Mesh.upload(it.first, 3, it.second, GLES20.GL_TRIANGLES) }
         Geometry.ring(0.036f, 0.042f, 64).let { surfaceRingMesh = Mesh.upload(it.first, 3, it.second, GLES20.GL_TRIANGLES) }
@@ -740,14 +775,26 @@ class GlobeRenderer(
 
         /* ---- route arc / markers ---- */
         val routeActive = active && c.turnRaw >= 1f
+        val arcBefore = c.arcRaw
         if (routeActive && hasServer) c.arcRaw = min(1f, c.arcRaw + dt / config.arcDrawSec)
         c.arcAlpha = if (active) min(1f, c.arcAlpha + dt / 0.4f) else max(0f, c.arcAlpha - dt / 1.0f)
-        if (c.arcAlpha <= 0f) c.arcRaw = 0f
+        if (c.arcAlpha <= 0f) { c.arcRaw = 0f; c.arrivedT = -1.0 }
         c.markerA = if (active && c.turnRaw > 0.55f) min(1f, c.markerA + dt / 0.8f) else max(0f, c.markerA - dt / 0.8f)
-        val ap = GlMath.eio(c.arcRaw)
+        /* arc progress: ease-in-out quad */
+        val ap = GlMath.eioQuad(c.arcRaw)
         if (mode == GlobeMode.CONNECTED && c.arcRaw >= 1f) c.headPhase = (c.headPhase + dt * 0.45) % 1.0 else c.headPhase = 0.0
         c.ringAPhase = (c.ringAPhase + dt / 1.2) % 1.0
-        c.ringBPhase = (c.ringBPhase + dt / 1.6) % 1.0
+        /* server ring + marker bloom start exactly on the frame the arc head
+           arrives (arcRaw reaches 1): ring phase restarts at 0, one-time flash */
+        if (c.arcRaw >= 1f && arcBefore < 1f) {
+            c.arrivedT = 0.0
+            c.ringBPhase = 0.0
+        } else {
+            if (c.arrivedT >= 0.0) c.arrivedT += dt
+            c.ringBPhase = (c.ringBPhase + dt / 1.6) % 1.0
+        }
+        /* polar light lines: time since connected, fade out with the "on" level */
+        if (mode == GlobeMode.CONNECTED) c.connectedT += dt else if (c.onRaw <= 0f) c.connectedT = 0.0
 
         /* ---- earth orientation: idle spin, turning to Iran when connecting ---- */
         spinQuat(qSpin, spinOffset + c.spin.toFloat())
@@ -875,6 +922,25 @@ class GlobeRenderer(
             }
         }
 
+        /* polar / inclined light lines with comet heads (connected) */
+        val polarOn = on
+        if (mask and Layers.ORBITS != 0 && polarOn > 0.001f && c.connectedT > 0.0) {
+            pPolar.use()
+            GLES20.glUniformMatrix4fv(pPolar.u("uProj"), 1, false, proj, 0)
+            for (i in 0 until polarCount) {
+                val env = polarEnv(i, c.connectedT.toFloat()) * polarOn
+                if (env <= 0.002f) continue
+                polarMatrix(i, tf)
+                Matrix.multiplyMM(tmpM, 0, view, 0, polarModel, 0)
+                GLES20.glUniformMatrix4fv(pPolar.u("uModelView"), 1, false, tmpM, 0)
+                GLES20.glUniform1f(pPolar.u("uT"), frac(t * polarSpd[i] + polarOff[i] * 0.13))
+                GLES20.glUniform1f(pPolar.u("uA"), env * 0.85f)
+                GLES20.glUniform1f(pPolar.u("uDr"), if (polarSpd[i] > 0) 1f else -1f)
+                GLES20.glUniform3f(pPolar.u("uColor"), polarCol[i][0], polarCol[i][1], polarCol[i][2])
+                drawMesh(pPolar, polarMeshes[i]!!)
+            }
+        }
+
         /* HUD rings + ticks */
         if (mask and Layers.HUD != 0) {
             val ha = bl(pD.hudAlpha, pC.hudAlpha, pX.hudAlpha)
@@ -929,9 +995,15 @@ class GlobeRenderer(
                 val pa = c.ringAPhase.toFloat()
                 surfaceRing(tehranLocal, 1f + pa * 1.2f, 0.7f * (1f - pa) * c.markerA)
             }
-            if (hasServer && c.arcRaw >= 1f) {
+            if (hasServer && c.arcRaw >= 1f && c.arrivedT >= 0.0) {
                 val pb = c.ringBPhase.toFloat()
                 surfaceRing(serverLocal, 1f + pb * 1.4f, 0.85f * (1f - pb) * c.arcAlpha)
+                /* one-time arrival flash ring */
+                val sa = c.arrivedT.toFloat()
+                if (sa < 0.9f) {
+                    val fb = sa / 0.9f
+                    surfaceRing(serverLocal, 1f + GlMath.eo(fb) * 4.2f, 0.95f * (1f - fb) * (1f - fb) * c.arcAlpha, true)
+                }
             }
         }
 
@@ -976,16 +1048,38 @@ class GlobeRenderer(
             addSprite(0f, 1.52f, -0.4f, 0.06f, 1f, 1f, 1f, 0.9f)
             addSprite(0f, -1.52f, -0.4f, 0.06f, 1f, 1f, 1f, 0.9f)
         }
+        if (mask and Layers.ORBITS != 0 && polarOn > 0.001f && c.connectedT > 0.0) {
+            for (i in 0 until polarCount) {
+                val env = polarEnv(i, c.connectedT.toFloat()) * polarOn
+                if (env <= 0.002f) continue
+                polarMatrix(i, tf)
+                val head = frac(t * polarSpd[i] + polarOff[i] * 0.13)
+                for (k in 0..1) {
+                    val u = frac(head + k * 0.5f)
+                    val a = u * GlMath.TAU
+                    GlMath.transformPoint(vB, polarModel, polarR[i] * cos(a), 0f, polarR[i] * sin(a))
+                    addSprite(vB[0], vB[1], vB[2], if (k == 0) 0.13f else 0.09f, 1f, 1f, 1f, env * (if (k == 0) 0.95f else 0.6f))
+                }
+            }
+        }
         if (mask and Layers.ROUTE != 0) {
             if (c.markerA > 0f) {
                 localToWorld(tehranLocal, 1.01f)
                 addSprite(vB[0], vB[1], vB[2], 0.16f, 1f, 1f, 1f, c.markerA)
             }
             if (hasServer) {
-                val mb = GlMath.clamp((c.arcRaw - 0.92f) / 0.19f) * c.arcAlpha
-                if (mb > 0f) {
+                val sa = c.arrivedT.toFloat()
+                if (sa >= 0f && c.arcAlpha > 0f) {
+                    /* marker appears on arrival with a short pop, plus a flash glow */
+                    val mb = GlMath.clamp(sa / 0.08f) * c.arcAlpha
+                    val pop = 1f + 1.6f * exp(-sa * 5f)
                     localToWorld(serverLocal, 1.01f)
-                    addSprite(vB[0], vB[1], vB[2], 0.2f, 1f, 1f, 1f, mb)
+                    addSprite(vB[0], vB[1], vB[2], 0.2f * pop, 1f, 1f, 1f, mb)
+                    val fl = exp(-sa * 4f) * 0.9f * c.arcAlpha
+                    if (fl > 0.003f) {
+                        localToWorld(serverLocal, 1.012f)
+                        addSprite(vB[0], vB[1], vB[2], 0.55f, 0.85f, 0.98f, 1f, fl)
+                    }
                 }
                 if (am != null && c.arcAlpha > 0f) {
                     val drawing = ap > 0f && ap < 1f
@@ -1088,6 +1182,23 @@ class GlobeRenderer(
     private fun frac(x: Double): Float = (x - floor(x)).toFloat()
     private fun frac(x: Float): Float = x - floor(x)
 
+    /** fade envelope of polar line i, lt = seconds since connected (demo v13) */
+    private fun polarEnv(i: Int, connectedT: Float): Float {
+        val lt = connectedT - (0.25f + i * 0.35f)
+        if (lt <= 0f) return 0f
+        val fadeIn = min(1f, lt / 1.0f)
+        if (i < 2) return fadeIn
+        val x = frac(lt / polarPeriod[i] + polarOff[i] / 9f)
+        return fadeIn * (0.25f + 0.75f * sin(Math.PI.toFloat() * x).coerceAtLeast(0f).pow(0.6f))
+    }
+
+    /** model matrix of polar line i: Ry(node + drift) * Rx(inclination) */
+    private fun polarMatrix(i: Int, tf: Float) {
+        val ry = polarNode[i] + tf * 0.035f * (if (i % 2 == 1) -1f else 1f)
+        Matrix.setRotateM(polarModel, 0, Math.toDegrees(ry.toDouble()).toFloat(), 0f, 1f, 0f)
+        Matrix.rotateM(polarModel, 0, Math.toDegrees(polarIncl[i].toDouble()).toFloat(), 1f, 0f, 0f)
+    }
+
     private fun orbitPoint(i: Int, u: Float) {
         val a = u * GlMath.TAU
         GlMath.transformPoint(vB, orbitModel[i], orbitR[i] * cos(a), 0f, orbitR[i] * sin(a))
@@ -1158,7 +1269,7 @@ class GlobeRenderer(
     }
 
     /** ring lying on the surface at p (earth local, unit), facing outwards */
-    private fun surfaceRing(p: FloatArray, scale: Float, alpha: Float) {
+    private fun surfaceRing(p: FloatArray, scale: Float, alpha: Float, flash: Boolean = false) {
         if (alpha <= 0.002f) return
         /* basis: z = p, x = up x z, y = z x x */
         val zx = p[0]; val zy = p[1]; val zz = p[2]
@@ -1176,7 +1287,8 @@ class GlobeRenderer(
         Matrix.multiplyMM(mvp, 0, viewProj, 0, tmpM, 0)
         pColor.use()
         GLES20.glUniformMatrix4fv(pColor.u("uMvp"), 1, false, mvp, 0)
-        GLES20.glUniform4f(pColor.u("uColor"), 0.561f, 0.910f, 1f, alpha)
+        if (flash) GLES20.glUniform4f(pColor.u("uColor"), 0.847f, 0.984f, 1f, alpha)
+        else GLES20.glUniform4f(pColor.u("uColor"), 0.561f, 0.910f, 1f, alpha)
         drawPos(pColor, surfaceRingMesh)
     }
 

@@ -76,6 +76,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import org.strongswan.android.BuildConfig
 import org.strongswan.android.rez.data.ConnState
 import org.strongswan.android.rez.data.VpnRepository
 import org.strongswan.android.rez.globe.GlobeLayer
@@ -108,6 +109,9 @@ class ImportActions(
  * REZ VPN main screen: Kotlin + Jetpack Compose UI on top of the unchanged
  * strongSwan VPN core.  The orbit globe is an OpenGL ES layer behind the UI.
  */
+/** debug builds only: globe preview of the connected state (see RezActivity.onCreate) */
+private var previewConnected = false
+
 class RezActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -116,6 +120,9 @@ class RezActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         VpnRepository.init(applicationContext)
+        /* debug builds only: "adb shell am start ... --ez rez_preview_connected true"
+           renders the globe in its connected look (screenshots without a server) */
+        previewConnected = BuildConfig.DEBUG && intent?.getBooleanExtra("rez_preview_connected", false) == true
         setContent { RezTheme { RezApp() } }
     }
 }
@@ -192,7 +199,7 @@ fun RezApp() {
         val loc = state.profile?.location
         GlobeLayer(
             modifier = Modifier.fillMaxSize(),
-            mode = when (state.conn) {
+            mode = if (previewConnected) GlobeMode.CONNECTED else when (state.conn) {
                 ConnState.CONNECTING -> GlobeMode.CONNECTING
                 ConnState.CONNECTED -> GlobeMode.CONNECTED
                 ConnState.DISCONNECTING -> GlobeMode.DISCONNECTING
@@ -270,7 +277,7 @@ fun RezApp() {
             confirmEnabled = url.isNotBlank()
         ) {
             BasicText(
-                "Paste the link of your .sswan profile from your VPN provider.",
+                "Paste your subscription link or the link of a .sswan profile from your VPN provider.",
                 style = rezText(13f, color = RezColors.Muted)
             )
             Spacer(Modifier.height(14.dp))

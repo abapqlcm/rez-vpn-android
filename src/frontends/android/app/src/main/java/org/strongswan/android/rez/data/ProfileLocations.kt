@@ -72,6 +72,17 @@ object ProfileLocations {
         }
     }
 
+    /**
+     * "Stockholm \u2022 IKEv2" line for the notification, null if the profile
+     * has no known location (manual profiles show no location)
+     */
+    @JvmStatic
+    fun notificationLine(context: Context, uuid: String?, gateway: String?): String? {
+        if (uuid == null || !isImported(context, uuid)) return null
+        val loc = locationFor(context, uuid) ?: GeoIp.cached(context, gateway ?: "") ?: return null
+        return loc.city + " \u2022 IKEv2"
+    }
+
     fun forget(context: Context, uuid: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(uuid).apply()
     }

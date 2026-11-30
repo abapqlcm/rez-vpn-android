@@ -64,6 +64,8 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
+import org.strongswan.android.rez.data.SubscriptionException;
+import org.strongswan.android.rez.data.SubscriptionLink;
 import java.net.UnknownHostException;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
@@ -295,6 +297,12 @@ public class VpnProfileImportActivity extends AppCompatActivity
 				{
 					throw data.ThrownException;
 				}
+				catch (SubscriptionException e)
+				{	/* REZ VPN: friendly message on the import screen */
+					mUi.setError(e.getMessage());
+					mUi.setCanImport(false);
+					return;
+				}
 				catch (FileNotFoundException e)
 				{
 					error = getString(R.string.profile_import_failed_not_found);
@@ -343,6 +351,11 @@ public class VpnProfileImportActivity extends AppCompatActivity
 			{
 				mUi.setPasswordLocked(true);
 				mUi.setSharedSecret(true);
+			}
+			else if (!TextUtils.isEmpty(data.Password))
+			{	/* REZ VPN: prefill the password from the subscription page,
+				 * the user can still change it before importing */
+				mUi.setPassword(data.Password);
 			}
 		}
 
@@ -749,15 +762,19 @@ public class VpnProfileImportActivity extends AppCompatActivity
 			}
 			else
 			{
+				/* REZ VPN: subscription links (panel /s/<token> page, web
+				 * pages linking to a .sswan file) and direct profile links */
 				try
 				{
-					URL url = new URL(mUri.toString());
-					in = url.openStream();
+					SubscriptionLink.Loaded loaded = SubscriptionLink.load(mUri.toString());
+					result.Profile = loaded.getProfile();
+					result.Password = loaded.getPassword();
 				}
 				catch (IOException e)
 				{
 					result.ThrownException = e;
 				}
+				return result;
 			}
 			if (in != null)
 			{
@@ -833,6 +850,8 @@ public class VpnProfileImportActivity extends AppCompatActivity
 	private static class ProfileLoadResult
 	{
 		public String Profile;
+		/** REZ VPN: password shown on the subscription page, if any */
+		public String Password;
 		public Exception ThrownException;
 	}
 
