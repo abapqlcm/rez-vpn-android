@@ -8,6 +8,9 @@
  */
 package org.strongswan.android.rez.data
 
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -140,6 +143,112 @@ object SubscriptionLink {
         if (!isHtml(r.contentType, r.body)) return Loaded(r.body, null, url)
         val link = findSswanLink(r.body, url) ?: throw SubscriptionException(MSG_WEB_PAGE)
         return Loaded(fetchProfile(link, http), findPassword(r.body), link)
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* subscriptions with several profiles                                 */
+
+    const val MSG_EMPTY = "The subscription has no profiles"
+
+    /** profiles of a subscription: JSON texts of .sswan profiles */
+    class LoadedSet(val profiles: List<String>, val password: String?, val sourceUrl: String, val name: String?)
+
+    /** a parsed multi-profile document */
+    class ProfileList(val profiles: List<String>, val password: String?, val name: String?)
+
+    /** `/s/<token>` -> `/s/<token>/profiles.json` (multi-profile list), else null */
+    @JvmStatic
+    fun profilesUrlFor(url: String): String? = profileUrlFor(url)?.let { it.removeSuffix("profile.sswan") + "profiles.json" }
+
+    /**
+     * A multi-profile document: a JSON array of .sswan profile objects, or an
+     * object `{"name": "...", "password": "...", "profiles": [ ... ]}` (name
+     * and password optional).  null if the text is anything else (e.g. a
+     * single .sswan profile).
+     */
+    @JvmStatic
+    fun parseProfileList(body: String): ProfileList? {
+        val text = body.trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+        return try {
+            when {
+                text.startsWith("[") -> ProfileList(objects(JSONArray(text)), null, null)
+                text.startsWith("{") -> {
+                    val o = JSONObject(text)
+                    val arr = o.optJSONArray("profiles") ?: return null
+                    ProfileList(objects(arr), opt(o, "password"), opt(o, "name"))
+                }
+                else -> null
+            }
+        } catch (e: JSONException) {
+            null
+        }
+    }
+
+    private fun opt(o: JSONObject, key: String): String? =
+        if (!o.has(key) || o.isNull(key)) null else o.optString(key).trim().ifEmpty { null }
+
+    private fun objects(arr: JSONArray): List<String> {
+        val out = ArrayList<String>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            out.add(o.toString())
+        }
+        return out
+    }
+
+    /**
+     * Download all profiles of a subscription.  Panel links (`/s/<token>`)
+     * first try `/s/<token>/profiles.json`; when that does not exist (or is not
+     * a profile list) the single `/s/<token>/profile.sswan` is used, exactly as
+     * [load].  Other links may point to a profile list, a .sswan file or a web
+     * page linking to one.
+     */
+    @JvmStatic
+    @JvmOverloads
+    @Throws(IOException::class)
+    fun loadAll(url: String, http: Http = DefaultHttp): LoadedSet {
+        val listUrl = profilesUrlFor(url)
+        if (listUrl != null) {
+            val r = try {
+                http.get(listUrl)
+            } catch (e: IOException) {
+                null
+            }
+            if (r != null) {
+                if (r.code == 429) throw SubscriptionException(errorForStatus(r.code, r.retryAfter)!!)
+                if (r.code in 200..299 && !isHtml(r.contentType, r.body)) {
+                    val list = parseProfileList(r.body)
+                    if (list != null) {
+                        if (list.profiles.isEmpty()) throw SubscriptionException(MSG_EMPTY)
+                        val password = list.password ?: pagePassword(url, http)
+                        return LoadedSet(list.profiles, password, listUrl, list.name)
+                    }
+                }
+            }
+            val single = load(url, http)
+            return LoadedSet(listOf(single.profile), single.password, single.profileUrl, null)
+        }
+        val r = http.get(url)
+        errorForStatus(r.code, r.retryAfter)?.let { throw SubscriptionException(it) }
+        if (!isHtml(r.contentType, r.body)) return loadedSet(r.body, null, url)
+        val link = findSswanLink(r.body, url) ?: throw SubscriptionException(MSG_WEB_PAGE)
+        return loadedSet(fetchProfile(link, http), findPassword(r.body), link)
+    }
+
+    private fun loadedSet(body: String, password: String?, url: String): LoadedSet {
+        val list = parseProfileList(body)
+        if (list != null) {
+            if (list.profiles.isEmpty()) throw SubscriptionException(MSG_EMPTY)
+            return LoadedSet(list.profiles, list.password ?: password, url, list.name)
+        }
+        return LoadedSet(listOf(body), password, url, null)
+    }
+
+    private fun pagePassword(url: String, http: Http): String? = try {
+        val page = http.get(url)
+        if (page.code in 200..299 && isHtml(page.contentType, page.body)) findPassword(page.body) else null
+    } catch (e: IOException) {
+        null
     }
 
     private fun fetchProfile(url: String, http: Http): String {

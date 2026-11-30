@@ -132,6 +132,7 @@ object RezIcons {
     val Qr = icon("qr", listOf("M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z", "M14 14h2v2h-2zM18 14h2M14 18v2M18 18h2v2"), 1.6f)
     val Link = icon("link", listOf("M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1", "M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"), 1.7f)
     val Plus = icon("plus", listOf("M12 5v14M5 12h14"), 1.8f)
+    val Refresh = icon("refresh", listOf("M20 11a8 8 0 0 0-14.9-3.5", "M4 4v4h4", "M4 13a8 8 0 0 0 14.9 3.5", "M20 20v-4h-4"), 1.7f)
     val Edit = icon("edit", listOf("M4 20h4l10-10-4-4L4 16z", "M13.5 6.5l4 4"), 1.6f)
     val Trash = icon("trash", listOf("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"), 1.6f)
     val Close = icon("close", listOf("M18 6L6 18M6 6l12 12"), 2f)

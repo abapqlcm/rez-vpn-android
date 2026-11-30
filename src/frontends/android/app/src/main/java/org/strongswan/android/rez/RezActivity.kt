@@ -79,6 +79,9 @@ import com.journeyapps.barcodescanner.ScanOptions
 import org.strongswan.android.BuildConfig
 import org.strongswan.android.rez.data.ConnState
 import org.strongswan.android.rez.data.VpnRepository
+import org.strongswan.android.rez.data.Subscriptions
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import org.strongswan.android.rez.globe.GlobeLayer
 import org.strongswan.android.rez.globe.GlobeMode
 import org.strongswan.android.rez.ui.ActivityScreen
@@ -120,6 +123,7 @@ class RezActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         VpnRepository.init(applicationContext)
+        Subscriptions.init(applicationContext)
         /* debug builds only: "adb shell am start ... --ez rez_preview_connected true"
            renders the globe in its connected look (screenshots without a server) */
         previewConnected = BuildConfig.DEBUG && intent?.getBooleanExtra("rez_preview_connected", false) == true
@@ -145,7 +149,21 @@ fun RezApp() {
     var slot by remember { mutableStateOf(Rect.Zero) }
     var showImport by remember { mutableStateOf(false) }
     var showLink by remember { mutableStateOf(false) }
-    var lowPower by remember { mutableStateOf(VpnRepository.lowPowerAnimation || isPowerSave(context)) }
+    /* user setting; Battery Saver and "Remove animations" also switch the globe to low power */
+    var lowPower by remember { mutableStateOf(VpnRepository.lowPowerAnimation) }
+    var systemLow by remember { mutableStateOf(isPowerSave(context) || animationsOff(context)) }
+    DisposableEffect(context) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                systemLow = isPowerSave(context) || animationsOff(context)
+            }
+        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            context, receiver, android.content.IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        onDispose { context.unregisterReceiver(receiver) }
+    }
 
     /* only measure latency while the UI is visible */
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -153,6 +171,7 @@ fun RezApp() {
         val obs = LifecycleEventObserver { _, e ->
             when (e) {
                 Lifecycle.Event.ON_START -> {
+                    systemLow = isPowerSave(context) || animationsOff(context)
                     VpnRepository.setUiVisible(true)
                     VpnRepository.reloadProfiles()
                 }
@@ -210,7 +229,7 @@ fun RezApp() {
             serverLon = loc?.lon ?: Double.NaN,
             slot = slot,
             active = tab == Tab.HOME.ordinal,
-            lowPower = lowPower
+            lowPower = lowPower || systemLow
         )
 
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -261,23 +280,41 @@ fun RezApp() {
     if (showLink) {
         var url by remember { mutableStateOf("") }
         var error by remember { mutableStateOf<String?>(null) }
+        var working by remember { mutableStateOf(false) }
+        val scope = rememberCoroutineScope()
         RezDialog(
             title = "Subscription link",
-            onDismiss = { showLink = false },
-            confirmText = "Import",
+            onDismiss = { if (!working) showLink = false },
+            confirmText = if (working) "Adding\u2026" else "Add",
             onConfirm = {
                 val u = Uri.parse(url.trim())
                 if ((u.scheme == "https" || u.scheme == "http") && !u.host.isNullOrEmpty()) {
-                    showLink = false
-                    startImport(context, u)
+                    working = true
+                    error = null
+                    scope.launch {
+                        when (val r = Subscriptions.add(url.trim())) {
+                            is Subscriptions.Result.Ok -> {
+                                showLink = false
+                                tab = Tab.ROUTES.ordinal
+                                Toast.makeText(context, org.strongswan.android.rez.ui.updateSummary(r), Toast.LENGTH_SHORT).show()
+                            }
+                            is Subscriptions.Result.NeedsImportScreen -> {
+                                /* certificate profiles need the interactive import */
+                                showLink = false
+                                startImport(context, Uri.parse(r.url))
+                            }
+                            is Subscriptions.Result.Failed -> error = r.message
+                        }
+                        working = false
+                    }
                 } else {
                     error = "Enter an http(s) link"
                 }
             },
-            confirmEnabled = url.isNotBlank()
+            confirmEnabled = url.isNotBlank() && !working
         ) {
             BasicText(
-                "Paste your subscription link or the link of a .sswan profile from your VPN provider.",
+                "Paste your subscription link from your VPN provider. Its profiles are listed under it in Routes and can be updated from the link at any time.",
                 style = rezText(13f, color = RezColors.Muted)
             )
             Spacer(Modifier.height(14.dp))
@@ -292,6 +329,13 @@ fun RezApp() {
 
 private fun isPowerSave(context: Context): Boolean =
     (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true
+
+/** developer option / accessibility "Remove animations" */
+private fun animationsOff(context: Context): Boolean = try {
+    android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+} catch (e: Exception) {
+    false
+}
 
 /** QR content: a link to a profile, or the .sswan JSON itself */
 private fun handleQr(context: Context, text: String) {

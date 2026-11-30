@@ -104,7 +104,8 @@ class GlobeSurfaceView(
     override fun doFrame(frameTimeNanos: Long) {
         if (!running) return
         frameToggle = !frameToggle
-        if (!inputs.lowPower || frameToggle) requestRender()
+        /* 30 fps in low power mode and once the connected scene has settled */
+        if ((!inputs.lowPower && !inputs.halfRate) || frameToggle) requestRender()
         Choreographer.getInstance().postFrameCallback(this)
     }
 

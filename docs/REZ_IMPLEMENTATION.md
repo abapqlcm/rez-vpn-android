@@ -243,3 +243,57 @@ Error: same calm-down, error text + retry countdown in the status line.
 See README.md. CI: `.github/workflows/android-apk.yml` (jobs: kotlin quick
 check, apk with native libs for armeabi-v7a/arm64-v8a/x86/x86_64, emulator
 screenshots on API 34 x86_64 / SwiftShader).
+
+## v14: aurora connected scene, quicker reveal, subscription groups (2026-12-01)
+
+### Connected scene (approved demo v14)
+- `globe/AuroraScene.kt` + `globe/SceneShaders.kt`, drawn with GlobeRenderer's GL context (GLSL ES 1.00, ES 2 compatible).
+  Earth textures and the Earth shader are unchanged.
+- Passes: nebula / milky way baked once into a half resolution texture; aurora curtains rendered at half
+  resolution every frame; full resolution sky composite (app gradient -> cosmic sky, stars, moon from the NASA SVS
+  CGI Moon Kit, public domain); mountains + pines layer (`assets/scene/mountains_1024.webp`, straight alpha);
+  three aurora ring walls around the globe (open cylinders, depth tested, so the Earth hides their back);
+  warm sun flare at the globe limb; lake below the waterline sampling a 0.35x offscreen copy of sky + mountains +
+  Earth + atmosphere + rings (blurred, rippled).
+- Layout uses the demo's units: 390 units across, globe slot top = y 84, waterline 22 units below the slot.
+- Compositing keeps the app's "background under the globe" order (destination alpha), so the disconnected look is
+  unchanged; with the scene the cosmic sky and mountains are composited under, flare and lake on top.
+- Compose: neon cyan -> violet borders on the route and traffic cards, SECURE pill behind the status (semi-opaque,
+  Compose can't blur the GL layer), both following `SceneSignal.level` from the GL thread.
+- Low power (user setting, Battery Saver, or "Remove animations"): static sky (aurora baked once, no star twinkle),
+  mountains, dark lake, no rings, no reflection; 30 fps. 30 fps also once the scene has settled.
+
+### Timings (user: the scene must come up faster)
+- turn to Iran 2.5 -> 1.8 s, arc 1.8 -> 1.3 s (starts at 90 % of the turn), scene reveal starts when connected and
+  the arc is at 85 % (or the turn is done for manual profiles without location) and takes 1.3 s
+  (sky 0-0.70, aurora 0.08-0.82, rings 0.15-0.92, landscape/lake/neon 0.25-1.0 of the reveal). Fade out 0.9 s.
+
+### Subscriptions (V2rayNG / Vtrust style)
+- "Subscription link" saves the link as a subscription (`data/Subscriptions.kt`, SharedPreferences JSON), imports
+  its profiles (`data/SswanImporter.kt`, same rules as strongSwan's import screen) and lists them under it in Routes.
+- Update (per subscription) and Update all fetch the link again: same UUID = updated in place (selection kept),
+  new ones added, ones no longer listed removed (never the profile in use). Last update time is ISO 8601 with offset.
+- Password: profile `local.shared_secret` > list/page password (`#pwcp[data-v]`) > the password already saved.
+- Profiles that need a user certificate can't be imported silently; a single such profile opens the import screen.
+
+### Multi-profile format the app accepts (`GET /s/<token>/profiles.json`)
+The app tries `/s/<token>/profiles.json` first; if it is missing (any non-2xx except 429), HTML, or not a list, it
+falls back to `/s/<token>/profile.sswan` (+ password from the page), as before. Accepted bodies
+(`Content-Type: application/json` recommended):
+
+```json
+{
+  "name": "REZ Panel",
+  "password": "optional, used for profiles without local.shared_secret",
+  "profiles": [
+    {"uuid": "5a1d0c2e-9b7f-4e21-8c3d-2f6a7b8c9d01", "name": "REZ Stockholm", "type": "ikev2-eap",
+     "remote": {"addr": "vpn1.example.net", "certreq": false}, "local": {"eap_id": "user"},
+     "location": {"city": "Stockholm", "country": "Sweden", "lat": 59.33, "lon": 18.07}},
+    {"uuid": "...", "name": "...", "type": "ikev2-eap", "remote": {"addr": "..."}, "local": {"eap_id": "..."}}
+  ]
+}
+```
+or just the JSON array of profile objects. Each profile object is a normal strongSwan `.sswan` profile (uuid, name,
+type, remote, local, optional proposals, dns-servers, split-tunneling, ... and REZ's optional `location`).
+`uuid` must stay stable across updates. An empty list is reported as "The subscription has no profiles";
+429 on profiles.json reports "Too many requests, try again in N s" (Retry-After).

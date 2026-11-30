@@ -36,6 +36,11 @@ class SubscriptionLinkTest {
         private lateinit var base: String
         val requests: MutableList<String> = Collections.synchronizedList(ArrayList())
 
+        const val P1 = "{\"uuid\":\"11111111-1111-4111-8111-111111111111\",\"name\":\"REZ Stockholm\",\"type\":\"ikev2-eap\",\"remote\":{\"addr\":\"192.0.2.10\"},\"local\":{\"eap_id\":\"rez\"}}"
+        const val P2 = "{\"uuid\":\"22222222-2222-4222-8222-222222222222\",\"name\":\"REZ Frankfurt\",\"type\":\"ikev2-eap\",\"remote\":{\"addr\":\"192.0.2.11\"},\"local\":{\"eap_id\":\"rez\"}}"
+        const val MULTI_ARRAY = "[$P1,$P2]"
+        const val MULTI_WRAPPED = "{\"name\":\"REZ Panel\",\"password\":\"list-pass\",\"profiles\":[$P1,$P2]}"
+
         private fun res(name: String): String =
             SubscriptionLinkTest::class.java.getResourceAsStream("/rez/$name")!!.readBytes().toString(Charsets.UTF_8)
 
@@ -51,6 +56,14 @@ class SubscriptionLinkTest {
             "/notype" -> arrayOf(200, "application/octet-stream", "  <html><body>no profile</body></html>")
             "/direct.sswan" -> arrayOf(200, "application/vnd.strongswan.profile", res("profile.sswan"))
             "/redirect" -> arrayOf(302, "text/plain", "")
+            "/s/Multi", "/s/Multi/" -> arrayOf(200, "text/html", res("subscription_page.html"))
+            "/s/Multi/profiles.json" -> arrayOf(200, "application/json", MULTI_ARRAY)
+            "/s/Wrapped/profiles.json" -> arrayOf(200, "application/json", MULTI_WRAPPED)
+            "/s/Empty/profiles.json" -> arrayOf(200, "application/json", "{\"profiles\":[]}")
+            "/s/HtmlList/profiles.json" -> arrayOf(200, "text/html", "<!doctype html><p>page</p>")
+            "/s/HtmlList", "/s/HtmlList/profile.sswan" -> arrayOf(200, "application/vnd.strongswan.profile", res("profile.sswan"))
+            "/s/LimitedList/profiles.json" -> arrayOf(429, "text/plain", "Too Many Requests")
+            "/list.json" -> arrayOf(200, "application/json", MULTI_WRAPPED)
             else -> arrayOf(404, "text/html", "<!doctype html><title>Not found</title>")
         }
 
@@ -176,5 +189,66 @@ class SubscriptionLinkTest {
         expectError("$base/missing.sswan", SubscriptionLink.MSG_INVALID)
         expectError("$base/s/limited", "Too many requests, try again in 30 s")
         assertEquals(SubscriptionLink.MSG_TOO_MANY, SubscriptionLink.errorForStatus(429))
+    }
+
+    @Test
+    fun profilesUrl() {
+        assertEquals("https://vpn.example.net/s/AbC123_x/profiles.json", SubscriptionLink.profilesUrlFor("https://vpn.example.net/s/AbC123_x/"))
+        assertNull(SubscriptionLink.profilesUrlFor("https://vpn.example.net/profile.sswan"))
+    }
+
+    @Test
+    fun parsesProfileLists() {
+        assertEquals(2, SubscriptionLink.parseProfileList(MULTI_ARRAY)!!.profiles.size)
+        val w = SubscriptionLink.parseProfileList(MULTI_WRAPPED)!!
+        assertEquals(2, w.profiles.size)
+        assertEquals("list-pass", w.password)
+        assertEquals("REZ Panel", w.name)
+        assertNull(SubscriptionLink.parseProfileList(P1))
+        assertNull(SubscriptionLink.parseProfileList("<html>"))
+    }
+
+    @Test
+    fun multiProfileSubscription() {
+        val r = SubscriptionLink.loadAll("$base/s/Multi")
+        assertEquals(2, r.profiles.size)
+        assertTrue(r.profiles[1].contains("REZ Frankfurt"))
+        /* no password in the list: taken from the subscription page */
+        assertEquals("p@ss&w0rd", r.password)
+        assertEquals("$base/s/Multi/profiles.json", r.sourceUrl)
+        val w = SubscriptionLink.loadAll("$base/s/Wrapped")
+        assertEquals("list-pass", w.password)
+        assertEquals("REZ Panel", w.name)
+        assertEquals(2, SubscriptionLink.loadAll("$base/list.json").profiles.size)
+    }
+
+    @Test
+    fun fallsBackToSingleProfile() {
+        val r = SubscriptionLink.loadAll("$base/s/AbC123_x")
+        assertEquals(1, r.profiles.size)
+        assertTrue(r.profiles[0].contains("\"eap_id\":\"rez\""))
+        assertEquals("p@ss&w0rd", r.password)
+        assertEquals("$base/s/AbC123_x/profile.sswan", r.sourceUrl)
+        assertEquals(1, SubscriptionLink.loadAll("$base/s/HtmlList").profiles.size)
+        assertEquals(1, SubscriptionLink.loadAll("$base/direct.sswan").profiles.size)
+    }
+
+    @Test
+    fun multiProfileErrors() {
+        try {
+            SubscriptionLink.loadAll("$base/s/Empty"); fail()
+        } catch (e: SubscriptionException) {
+            assertEquals(SubscriptionLink.MSG_EMPTY, e.message)
+        }
+        try {
+            SubscriptionLink.loadAll("$base/s/LimitedList"); fail()
+        } catch (e: SubscriptionException) {
+            assertEquals("Too many requests, try again in 30 s", e.message)
+        }
+        try {
+            SubscriptionLink.loadAll("$base/s/doesNotExist"); fail()
+        } catch (e: SubscriptionException) {
+            assertEquals(SubscriptionLink.MSG_INVALID, e.message)
+        }
     }
 }

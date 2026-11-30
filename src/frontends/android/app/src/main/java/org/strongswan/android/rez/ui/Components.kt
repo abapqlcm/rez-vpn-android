@@ -25,6 +25,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -81,15 +85,64 @@ fun formatDuration(ms: Long): String {
 
 /** translucent dark card with a thin cyan border (spec section 39) */
 @Composable
-fun RezCard(modifier: Modifier = Modifier, radius: Dp = 16.dp, content: @Composable BoxScope.() -> Unit) {
+fun RezCard(modifier: Modifier = Modifier, radius: Dp = 16.dp, neon: Float = 0f, content: @Composable BoxScope.() -> Unit) {
     val shape = RoundedCornerShape(radius)
     Box(
         modifier
+            .neonGlow(neon, radius)
             .clip(shape)
             .background(RezColors.Card, shape)
-            .border(1.dp, RezColors.Line, shape),
+            .border(1.dp, RezColors.Line, shape)
+            .neonBorder(neon, radius),
         content = content
     )
+}
+
+/* ------------------------------------------------------------------ */
+/* neon borders of the connected aurora scene (demo v14)               */
+
+/** cyan -> teal -> violet -> magenta, as the demo's 100deg gradient */
+fun neonBrush(w: Float, h: Float, alpha: Float): Brush = Brush.linearGradient(
+    0f to Color(63, 210, 255).copy(alpha = 0.95f * alpha),
+    0.35f to Color(47, 240, 192).copy(alpha = 0.55f * alpha),
+    0.75f to Color(150, 90, 255).copy(alpha = 0.75f * alpha),
+    1f to Color(220, 90, 255).copy(alpha = 0.9f * alpha),
+    start = Offset(0f, 0f), end = Offset(w, h * 0.18f)
+)
+
+/** gradient border drawn over the card's own border (alpha = scene level) */
+fun Modifier.neonBorder(level: Float, radius: Dp): Modifier = if (level <= 0.003f) this else drawWithContent {
+    drawContent()
+    val sw = 1.2.dp.toPx()
+    val r = radius.toPx()
+    drawRoundRect(
+        neonBrush(size.width, size.height, level),
+        topLeft = Offset(sw / 2f, sw / 2f),
+        size = Size(size.width - sw, size.height - sw),
+        cornerRadius = CornerRadius(r - sw / 2f),
+        style = Stroke(sw)
+    )
+}
+
+/**
+ * soft outer glow around a card (Compose can't blur cheaply on older
+ * Android versions, so a few widening translucent strokes approximate the
+ * demo's box-shadow)
+ */
+fun Modifier.neonGlow(level: Float, radius: Dp): Modifier = if (level <= 0.003f) this else drawBehind {
+    val r = radius.toPx()
+    val steps = floatArrayOf(2f, 5f, 9f, 14f)
+    val alphas = floatArrayOf(0.16f, 0.09f, 0.05f, 0.025f)
+    for (i in steps.indices) {
+        val g = steps[i].dp.toPx()
+        drawRoundRect(
+            neonBrush(size.width, size.height, level * alphas[i] / 0.9f),
+            topLeft = Offset(-g / 2f, -g / 2f),
+            size = Size(size.width + g, size.height + g),
+            cornerRadius = CornerRadius(r + g / 2f),
+            style = Stroke(g)
+        )
+    }
 }
 
 /**

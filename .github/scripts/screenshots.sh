@@ -84,18 +84,25 @@ sleep 3
 adb shell am start -W -n $PKG/org.strongswan.android.rez.RezActivity
 shot 06b_home_geoip_profile 5
 
-# 1b) subscription links, served by a local web server on the runner (the
-#     emulator reaches the host as 10.0.2.2): a panel-like /s/<token> page
-#     (HTML + /s/<token>/profile.sswan), a web page without a profile and a 404
-mkdir -p subfix/s/AbC123_x subfix/plain
+# 1b) subscription links (V2rayNG-like groups), served by a local web server on
+#     the runner (the emulator reaches the host as 10.0.2.2): a panel-like
+#     /s/<token> page with /s/<token>/profiles.json (3 profiles), a panel link
+#     with only /s/<token>/profile.sswan, a web page without a profile and a 404.
+#     All servers are TEST-NET documentation addresses, never contacted.
+mkdir -p subfix/s/AbC123_x subfix/s/Single subfix/plain
 cat > subfix/s/AbC123_x/index.html <<'H'
 <!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>REZ</title></head><body>
 <button class="cp" data-v="rez">copy</button><button id="pwcp" class="cp" data-v="S3cret-pass">copy</button>
 <a href="/s/AbC123_x/profile.mobileconfig">iOS</a><a href="/s/AbC123_x/profile.sswan">Android</a></body></html>
 H
-cat > subfix/s/AbC123_x/profile.sswan <<'J'
-{"uuid":"5a1d0c2e-9b7f-4e21-8c3d-2f6a7b8c9d01","name":"REZ VPN","type":"ikev2-eap","remote":{"addr":"13.49.94.28","certreq":false},"local":{"eap_id":"rez"}}
-J
+cp subfix/s/AbC123_x/index.html subfix/s/Single/index.html
+P_STO='{"uuid":"5a1d0c2e-9b7f-4e21-8c3d-2f6a7b8c9d01","name":"REZ Stockholm","type":"ikev2-eap","remote":{"addr":"192.0.2.21","certreq":false},"local":{"eap_id":"rez"},"location":{"city":"Stockholm","country":"Sweden","lat":59.33,"lon":18.07}}'
+P_FRA='{"uuid":"5a1d0c2e-9b7f-4e21-8c3d-2f6a7b8c9d02","name":"REZ Frankfurt","type":"ikev2-eap","remote":{"addr":"192.0.2.22","certreq":false},"local":{"eap_id":"rez"},"location":{"city":"Frankfurt","country":"Germany","lat":50.11,"lon":8.68}}'
+P_AMS='{"uuid":"5a1d0c2e-9b7f-4e21-8c3d-2f6a7b8c9d03","name":"REZ Amsterdam","type":"ikev2-eap","remote":{"addr":"192.0.2.23","certreq":false},"local":{"eap_id":"rez"},"location":{"city":"Amsterdam","country":"Netherlands","lat":52.37,"lon":4.9}}'
+P_HEL='{"uuid":"5a1d0c2e-9b7f-4e21-8c3d-2f6a7b8c9d04","name":"REZ Helsinki","type":"ikev2-eap","remote":{"addr":"192.0.2.24","certreq":false},"local":{"eap_id":"rez"},"location":{"city":"Helsinki","country":"Finland","lat":60.17,"lon":24.94}}'
+echo "{\"name\":\"REZ Panel\",\"profiles\":[$P_STO,$P_FRA,$P_AMS]}" > subfix/s/AbC123_x/profiles.json
+echo "$P_STO" > subfix/s/AbC123_x/profile.sswan
+echo '{"uuid":"6b2e1d3f-0c8a-4f32-9d4e-3a7b8c9d0e11","name":"REZ Single","type":"ikev2-eap","remote":{"addr":"192.0.2.31","certreq":false},"local":{"eap_id":"rez"},"location":{"city":"Stockholm","country":"Sweden","lat":59.33,"lon":18.07}}' > subfix/s/Single/profile.sswan
 echo '<!doctype html><html><body><p>Welcome</p></body></html>' > subfix/plain/index.html
 python3 -m http.server 8765 --bind 0.0.0.0 --directory subfix > subfix.log 2>&1 < /dev/null &
 SUBFIX_PID=$!
@@ -108,19 +115,25 @@ sub_link() {
   tap_desc "https://" ; sleep 1
   adb shell input text "$1" ; sleep 1
   shot "$2_dialog" 1
-  tap_desc "Import"
+  tap_desc "Add"
 }
-sub_link "http://10.0.2.2:8765/s/AbC123_x" 06d_sub_panel
-shot 06d_sub_panel_import 8
-tap_desc "Show password" ; sleep 1
-shot 06e_sub_panel_password 1
+sub_link "http://10.0.2.2:8765/s/AbC123_x" 06d_sub_multi
+shot 06d_sub_multi_routes 8
+sub_link "http://10.0.2.2:8765/s/Single" 06e_sub_single
+shot 06e_sub_single_routes 8
+adb shell input swipe 540 1700 540 700 300 ; shot 06e_sub_single_routes_scrolled 2
+adb shell input swipe 540 700 540 1700 300 ; sleep 1
+# the provider changes the list: Frankfurt removed, Helsinki added, then "Update all"
+echo "{\"name\":\"REZ Panel\",\"profiles\":[$P_STO,$P_AMS,$P_HEL]}" > subfix/s/AbC123_x/profiles.json
+tap_desc "Update all" ; shot 06f_sub_updating 1
+shot 06f_sub_updated 6
+adb shell input swipe 540 1700 540 700 300 ; shot 06f_sub_updated_scrolled 2
+sub_link "http://10.0.2.2:8765/plain/" 06g_sub_webpage
+shot 06g_sub_webpage_error 6
 tap_desc "Cancel" ; sleep 2
-sub_link "http://10.0.2.2:8765/plain/" 06f_sub_webpage
-shot 06f_sub_webpage_error 6
-tap_desc "Close" ; sleep 2
-sub_link "http://10.0.2.2:8765/s/missing" 06g_sub_404
-shot 06g_sub_404_error 6
-tap_desc "Close" ; sleep 2
+sub_link "http://10.0.2.2:8765/s/missing" 06h_sub_404
+shot 06h_sub_404_error 6
+tap_desc "Cancel" ; sleep 2
 cp subfix.log shots/subfix_server.log || true
 # the web server must not outlive the script (it would keep the CI step open)
 kill $SUBFIX_PID 2>/dev/null || true
@@ -163,16 +176,18 @@ shot 14_after_timeout 170
 # arc arrival ring/flash at Stockholm and the polar light lines
 adb shell am force-stop $PKG ; sleep 2
 adb shell am start -n $PKG/org.strongswan.android.rez.RezActivity --ez rez_preview_connected true
-# burst without UI dumps: turn (2.5 s) + arc (1.8 s), the server ring and the
-# arrival flash start on the frame the arc head reaches Stockholm
-for i in $(seq -w 1 16); do adb exec-out screencap -p > shots/15_burst_$i.png; sleep 0.3; done
-shot 15a_preview_turning 1
-shot 15b_preview_arc 1
-shot 15c_preview_arrival 1
-shot 15d_preview_arrival 1
-shot 15e_preview_connected 2
-shot 15f_preview_connected 3
-shot 15g_preview_connected 4
+# burst without UI dumps (v14 timings): turn (1.8 s) + arc (1.3 s), then the
+# aurora scene reveal (1.3 s: cosmic sky, moon, flare, aurora, rings, mountains, lake)
+for i in $(seq -w 1 24); do adb exec-out screencap -p > shots/15_burst_$i.png; sleep 0.25; done
+shot 15a_preview_scene 1
+shot 15b_preview_scene 2
+shot 15c_preview_scene 3
+shot 15d_preview_scene 4
+# low power (Battery Saver): static scene, no rings, no reflection
+adb shell dumpsys battery unplug ; adb shell cmd power set-mode 1 || adb shell settings put global low_power 1 ; sleep 1
+shot 15e_preview_lowpower 6
+adb shell cmd power set-mode 0 || adb shell settings put global low_power 0 ; adb shell dumpsys battery reset ; sleep 1
+shot 15f_preview_scene_again 8
 # launcher icon (app drawer)
 adb shell input keyevent KEYCODE_HOME ; sleep 2
 shot 16a_home_launcher 1

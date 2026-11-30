@@ -43,6 +43,11 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import android.widget.Toast
+import kotlinx.coroutines.launch
+import org.strongswan.android.rez.data.Subscription
+import org.strongswan.android.rez.data.Subscriptions
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -123,41 +128,96 @@ fun ActionRow(icon: ImageVector, title: String, subtitle: String?, onClick: () -
 @Composable
 fun RoutesScreen(state: VpnUiState, actions: ImportActions) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val subs by Subscriptions.list.collectAsState()
+    val busy by Subscriptions.busy.collectAsState()
     var confirmDelete by remember { mutableStateOf<ProfileInfo?>(null) }
+    var confirmDeleteSub by remember { mutableStateOf<Subscription?>(null) }
+    val byUuid = state.profiles.associateBy { it.uuid }
+    val owned = subs.flatMap { it.profileUuids }.toSet()
+    val standalone = state.profiles.filter { it.uuid !in owned }
+
+    @Composable
+    fun ProfileItem(p: ProfileInfo) {
+        val selected = state.profile?.uuid == p.uuid
+        val activeHere = selected && (state.conn == ConnState.CONNECTED || state.conn == ConnState.CONNECTING)
+        ProfileRow(
+            p, selected, activeHere,
+            onSelect = { VpnRepository.select(p.uuid) },
+            onConnect = {
+                VpnRepository.select(p.uuid)
+                if (activeHere) VpnRepository.disconnect() else VpnRepository.connect(context, p.uuid)
+            },
+            canConnect = activeHere || state.conn == ConnState.DISCONNECTED || state.conn == ConnState.NO_PROFILE,
+            onEdit = {
+                context.startActivity(
+                    Intent(context, VpnProfileDetailActivity::class.java).putExtra(VpnProfileDataSource.KEY_UUID, p.uuid)
+                )
+            },
+            onDelete = { confirmDelete = p }
+        )
+    }
+
+    fun runUpdate(sub: Subscription) {
+        scope.launch {
+            when (val r = Subscriptions.update(sub.id)) {
+                is Subscriptions.Result.Ok -> Toast.makeText(context, updateSummary(r), Toast.LENGTH_SHORT).show()
+                is Subscriptions.Result.Failed -> Toast.makeText(context, r.message, Toast.LENGTH_LONG).show()
+                else -> {}
+            }
+        }
+    }
+
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
         item { ScreenTitle("Routes", "VPN profiles on this device. The selected profile is used on Home.") }
-        if (state.profiles.isEmpty()) {
+        if (state.profiles.isEmpty() && subs.isEmpty()) {
             item {
                 BasicText(
-                    "No profiles yet. Import a .sswan profile from your provider or add one manually.",
+                    "No profiles yet. Add a subscription link, import a .sswan profile from your provider or add one manually.",
                     style = rezText(12.5f, color = RezColors.Muted),
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
                 )
             }
         }
-        items(state.profiles, key = { it.uuid }) { p ->
-            val selected = state.profile?.uuid == p.uuid
-            val activeHere = selected && (state.conn == ConnState.CONNECTED || state.conn == ConnState.CONNECTING)
-            ProfileRow(
-                p, selected, activeHere,
-                onSelect = { VpnRepository.select(p.uuid) },
-                onConnect = {
-                    VpnRepository.select(p.uuid)
-                    if (activeHere) VpnRepository.disconnect() else VpnRepository.connect(context, p.uuid)
-                },
-                canConnect = activeHere || state.conn == ConnState.DISCONNECTED || state.conn == ConnState.NO_PROFILE,
-                onEdit = {
-                    context.startActivity(
-                        Intent(context, VpnProfileDetailActivity::class.java).putExtra(VpnProfileDataSource.KEY_UUID, p.uuid)
+        if (subs.isNotEmpty()) {
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(end = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.weight(1f)) { SectionLabel("Subscriptions") }
+                    val anyBusy = busy.isNotEmpty()
+                    SmallButton(if (anyBusy) "Updating\u2026" else "Update all", RezIcons.Refresh, {
+                        scope.launch {
+                            val failed = Subscriptions.updateAll()
+                            val msg = if (failed.isEmpty()) "All subscriptions updated"
+                            else "${failed.size} of ${subs.size} failed: ${failed.first().second}"
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    }, enabled = !anyBusy)
+                }
+            }
+            for (sub in subs) {
+                item(key = "sub-" + sub.id) {
+                    SubscriptionHeader(
+                        sub, sub.id in busy,
+                        count = sub.profileUuids.count { it in byUuid },
+                        onUpdate = { runUpdate(sub) },
+                        onDelete = { confirmDeleteSub = sub }
                     )
-                },
-                onDelete = { confirmDelete = p }
-            )
+                }
+                val list = sub.profileUuids.mapNotNull { byUuid[it] }
+                items(list, key = { sub.id + "/" + it.uuid }) { p ->
+                    Box(Modifier.padding(start = 12.dp)) { ProfileItem(p) }
+                }
+            }
+            if (standalone.isNotEmpty()) item { SectionLabel("Profiles") }
         }
+        items(standalone, key = { it.uuid }) { p -> ProfileItem(p) }
         item { SectionLabel("Add profile") }
+        item { ActionRow(RezIcons.Link, "Subscription link", "Add a link; its profiles are listed here and can be updated", actions.enterLink) }
         item { ActionRow(RezIcons.File, "Import .sswan file", "Open a profile file from your device", actions.openFile) }
         item { ActionRow(RezIcons.Qr, "Scan QR code", "QR code containing a profile or its link", actions.scanQr) }
-        item { ActionRow(RezIcons.Link, "Subscription link", "Download a profile from an https link", actions.enterLink) }
         item { ActionRow(RezIcons.Plus, "Add manually", "Enter the server and credentials yourself", actions.addManual) }
     }
     confirmDelete?.let { p ->
@@ -170,7 +230,72 @@ fun RoutesScreen(state: VpnUiState, actions: ImportActions) {
                 confirmDelete = null
             }
         ) {
-            BasicText("\"${p.name}\" will be removed from this device.", style = rezText(13.5f, color = RezColors.Muted2))
+            val note = if (p.uuid in owned) " It comes back with the next update of its subscription." else ""
+            BasicText("\"${p.name}\" will be removed from this device.$note", style = rezText(13.5f, color = RezColors.Muted2))
+        }
+    }
+    confirmDeleteSub?.let { sub ->
+        RezDialog(
+            title = "Delete subscription?",
+            onDismiss = { confirmDeleteSub = null },
+            confirmText = "Delete",
+            onConfirm = {
+                confirmDeleteSub = null
+                val active = state.profile?.uuid?.takeIf { state.conn == ConnState.CONNECTED || state.conn == ConnState.CONNECTING }
+                scope.launch { Subscriptions.remove(sub.id, active) }
+            }
+        ) {
+            BasicText(
+                "\"${sub.name}\" and its ${sub.profileUuids.size} profile(s) will be removed from this device.",
+                style = rezText(13.5f, color = RezColors.Muted2)
+            )
+        }
+    }
+}
+
+fun updateSummary(r: Subscriptions.Result.Ok): String {
+    val parts = ArrayList<String>()
+    if (r.added > 0) parts.add("${r.added} added")
+    if (r.updated > 0) parts.add("${r.updated} updated")
+    if (r.removed > 0) parts.add("${r.removed} removed")
+    if (r.skipped > 0) parts.add("${r.skipped} skipped")
+    return "${r.subscription.name}: " + (if (parts.isEmpty()) "up to date" else parts.joinToString(", "))
+}
+
+@Composable
+private fun SubscriptionHeader(sub: Subscription, busy: Boolean, count: Int, onUpdate: () -> Unit, onDelete: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 5.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0x590A2846))
+            .border(1.dp, RezColors.Cyan.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .padding(14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RezIcon(RezIcons.Link, RezColors.Cyan, 20.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                BasicText(sub.name, style = rezText(14.5f, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText(sub.url, style = rezText(10.5f, color = RezColors.Muted), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                BasicText(
+                    "$count profile${if (count == 1) "" else "s"} \u2022 Updated ${sub.updatedAt ?: "never"}",
+                    style = rezText(10.5f, color = RezColors.Cyan), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 3.dp)
+                )
+                if (sub.lastError != null) {
+                    BasicText(
+                        "Last update failed: ${sub.lastError}", style = rezText(10.5f, color = RezColors.Error),
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp)
+                    )
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            SmallButton("Delete", RezIcons.Trash, onDelete, enabled = !busy)
+            Spacer(Modifier.width(8.dp))
+            SmallButton(if (busy) "Updating\u2026" else "Update", RezIcons.Refresh, onUpdate, primary = true, enabled = !busy)
         }
     }
 }

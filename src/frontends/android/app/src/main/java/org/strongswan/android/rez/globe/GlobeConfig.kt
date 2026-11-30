@@ -53,10 +53,14 @@ data class AnimationConfig(
     val connectedRampSec: Float = 0.8f,
     /** calm-down ramp when disconnecting / on errors */
     val deactivateSec: Float = 1.6f,
-    /** turning the globe towards Iran */
-    val turnSec: Float = 2.5f,
-    /** drawing the route arc Tehran -> server */
-    val arcDrawSec: Float = 1.8f,
+    /** turning the globe towards Iran (v14: quicker, was 2.5 s) */
+    val turnSec: Float = 1.8f,
+    /** drawing the route arc Tehran -> server (v14: quicker, was 1.8 s) */
+    val arcDrawSec: Float = 1.3f,
+    /** reveal of the connected aurora scene (sky, aurora, rings, landscape) */
+    val sceneRevealSec: Float = 1.3f,
+    /** fade out of the scene after disconnecting */
+    val sceneHideSec: Float = 0.9f,
     val trailLength: Int = 4,
     val particleCount: Int = 900,
     val sphereSegments: Int = 160,

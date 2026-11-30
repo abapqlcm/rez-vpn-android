@@ -41,6 +41,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import org.strongswan.android.rez.globe.SceneSignal
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -125,6 +130,8 @@ fun HomeScreen(
     val ping by VpnRepository.ping.collectAsState()
     val texts = statusTexts(state)
     val connected = state.conn == ConnState.CONNECTED
+    /* neon borders + SECURE pill follow the GL scene reveal (demo v14) */
+    val scene = sceneUiLevel(rememberSceneLevel())
 
     Column(Modifier.fillMaxSize()) {
         Header(texts, state.conn, onOpenSettings)
@@ -150,13 +157,13 @@ fun HomeScreen(
                     if (state.conn == ConnState.NO_PROFILE) onImport() else VpnRepository.toggle(context)
                 }
         )
-        StatusBlock(texts, state.conn)
+        StatusBlock(texts, state.conn, scene)
         Spacer(Modifier.height(14.dp))
         StatsRow(connected, traffic, ping)
         Spacer(Modifier.height(14.dp))
-        RouteCard(state, onOpenRoutes, onImport)
+        RouteCard(state, onOpenRoutes, onImport, scene)
         Spacer(Modifier.height(12.dp))
-        TrafficCard(connected, traffic, onOpenActivity)
+        TrafficCard(connected, traffic, onOpenActivity, scene)
         Spacer(Modifier.height(12.dp))
     }
 }
@@ -260,9 +267,60 @@ private fun StatusChip(texts: StatusTexts, conn: ConnState) {
     }
 }
 
+/**
+ * Reveal level of the connected aurora scene, polled from the GL thread
+ * (every frame while it changes, a few times a second otherwise).
+ */
 @Composable
-private fun StatusBlock(texts: StatusTexts, conn: ConnState) {
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+fun rememberSceneLevel(): Float {
+    var level by remember { mutableFloatStateOf(SceneSignal.level) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val v = SceneSignal.level
+            if (v != level) level = v
+            if (v <= 0f || v >= 1f) delay(200) else withFrameNanos { }
+        }
+    }
+    return level
+}
+
+/** UI part of the reveal (neon borders, pill): the last three quarters, eased */
+fun sceneUiLevel(level: Float): Float {
+    val x = ((level - 0.25f) / 0.75f).coerceIn(0f, 1f)
+    return x * x * (3f - 2f * x)
+}
+
+@Composable
+private fun StatusBlock(texts: StatusTexts, conn: ConnState, pill: Float = 0f) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .drawBehind {
+                /* SECURE pill of the connected scene: semi-opaque (no GL blur) + neon border */
+                if (pill > 0.003f) {
+                    val w = 236.dp.toPx()
+                    val h = 60.dp.toPx()
+                    val tl = Offset((size.width - w) / 2f, (size.height - h) / 2f)
+                    val r = 18.dp.toPx()
+                    val steps = floatArrayOf(2f, 5f, 9f, 14f)
+                    val alphas = floatArrayOf(0.16f, 0.09f, 0.05f, 0.025f)
+                    for (i in steps.indices) {
+                        val g = steps[i].dp.toPx()
+                        drawRoundRect(
+                            neonBrush(w, h, pill * alphas[i] / 0.9f), Offset(tl.x - g / 2f, tl.y - g / 2f),
+                            Size(w + g, h + g), CornerRadius(r + g / 2f), style = Stroke(g)
+                        )
+                    }
+                    drawRoundRect(Color(0xFF050E1E).copy(alpha = 0.62f * pill), tl, Size(w, h), CornerRadius(r))
+                    val sw = 1.2.dp.toPx()
+                    drawRoundRect(
+                        neonBrush(w, h, pill), Offset(tl.x + sw / 2f, tl.y + sw / 2f), Size(w - sw, h - sw),
+                        CornerRadius(r - sw / 2f), style = Stroke(sw)
+                    )
+                }
+            },
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             StatusDot(texts.dot, conn == ConnState.CONNECTING, 10f)
             Spacer(Modifier.width(10.dp))
@@ -334,13 +392,14 @@ private fun Stat(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Co
 }
 
 @Composable
-private fun RouteCard(state: VpnUiState, onOpenRoutes: () -> Unit, onImport: () -> Unit) {
+private fun RouteCard(state: VpnUiState, onOpenRoutes: () -> Unit, onImport: () -> Unit, neon: Float = 0f) {
     val p = state.profile
     RezCard(
         Modifier
             .padding(horizontal = 16.dp)
             .fillMaxWidth()
-            .height(66.dp)
+            .height(66.dp),
+        neon = neon
     ) {
         if (p == null) {
             Row(
@@ -452,7 +511,7 @@ private fun ChainNode(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
 }
 
 @Composable
-private fun TrafficCard(connected: Boolean, traffic: TrafficSnapshot, onOpenActivity: () -> Unit) {
+private fun TrafficCard(connected: Boolean, traffic: TrafficSnapshot, onOpenActivity: () -> Unit, neon: Float = 0f) {
     val amp by animateFloatAsState(if (connected) 1f else 0.35f, tween(800), label = "traffic")
     RezCard(
         Modifier
@@ -460,7 +519,8 @@ private fun TrafficCard(connected: Boolean, traffic: TrafficSnapshot, onOpenActi
             .fillMaxWidth()
             .height(108.dp)
             .semantics { contentDescription = "Live traffic, open activity" }
-            .clickable(role = Role.Button) { onOpenActivity() }
+            .clickable(role = Role.Button) { onOpenActivity() },
+        neon = neon
     ) {
         Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

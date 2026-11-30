@@ -54,6 +54,8 @@ class GlobeInputs {
     @Volatile var slotHeight = 0f
     @Volatile var lowPower = false
     @Volatile var layerMask: Int = Layers.ALL
+    /** set by the renderer: the scene is settled, 30 fps are enough */
+    @Volatile var halfRate = false
 }
 
 /** Independently switchable visual layers */
@@ -98,6 +100,8 @@ object GlobeClock {
     var arrivedT = -1.0
     /** seconds since the connection was established (polar light lines) */
     var connectedT = 0.0
+    /** reveal progress of the connected aurora scene (0..1) */
+    var sceneRaw = 0f
     var lastFrameNanos = 0L
 }
 
@@ -150,6 +154,11 @@ class GlobeRenderer(
     private lateinit var quadMesh: Mesh
     private var arcMesh: Mesh? = null
     private var arcGlowMesh: Mesh? = null
+
+    /** connected aurora scene of demo v14 (null if it could not be set up) */
+    private var scene: AuroraScene? = null
+    private var slotTopPx = 0f
+    private var slotHPx = 1f
 
     /* textures */
     private var texDay = 0
@@ -402,6 +411,13 @@ class GlobeRenderer(
         /* composite the background under the globe (as the transparent canvas of the demo)
            when the surface has an alpha channel, otherwise draw it first */
         underBackground = alphaBits[0] >= 8
+
+        scene = try {
+            AuroraScene(assets, low).also { it.setup(quadMesh) }
+        } catch (e: Throwable) {
+            Log.w(TAG, "aurora scene unavailable", e)
+            null
+        }
 
         GLES20.glClearColor(0f, 0f, 0f, 0f)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
@@ -710,8 +726,10 @@ class GlobeRenderer(
     /* per frame                                                           */
 
     override fun onDrawFrame(gl: GL10?) {
-        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
-        if (failed) return
+        if (failed) {
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+            return
+        }
         try {
             frame()
         } catch (e: Throwable) {
@@ -774,7 +792,8 @@ class GlobeRenderer(
         c.hudPhase = (c.hudPhase + dt * bl(pD.hudSpeed, pC.hudSpeed, pX.hudSpeed)) % 3600.0
 
         /* ---- route arc / markers ---- */
-        val routeActive = active && c.turnRaw >= 1f
+        /* the arc starts while the turn settles (v14: quicker sequence) */
+        val routeActive = active && c.turnRaw >= 0.9f
         val arcBefore = c.arcRaw
         if (routeActive && hasServer) c.arcRaw = min(1f, c.arcRaw + dt / config.arcDrawSec)
         c.arcAlpha = if (active) min(1f, c.arcAlpha + dt / 0.4f) else max(0f, c.arcAlpha - dt / 1.0f)
@@ -809,38 +828,47 @@ class GlobeRenderer(
         camZ = 5.45f - 0.3f * k
         setupCamera()
 
+        val coreAEarth = if (mask and Layers.CORE != 0) connecting * (0.6f + 0.6f * pulse(t)) + on * (0.28f + 0.06f * sinT(t, config.connectedPulseSec)) else 0f
+
+        /* ---- connected aurora scene (v14): reveal starts when the arc lands ---- */
+        val sc = scene
+        if (sc != null) {
+            val target = mode == GlobeMode.CONNECTED && (if (hasServer) c.arcRaw >= 0.85f else c.turnRaw >= 0.95f)
+            sc.update(dt, target, config.sceneRevealSec, config.sceneHideSec)
+            if (sc.visible) {
+                sc.layout(surfaceW, surfaceH, slotTopPx, slotHPx, viewProj)
+                sc.prepare()
+                if (sc.wantsReflection) {
+                    /* low resolution copy of what the lake reflects */
+                    sc.beginReflection()
+                    if (mask and Layers.EARTH != 0) drawEarth(mask, lit, coreAEarth, t)
+                    GLES20.glEnable(GLES20.GL_BLEND)
+                    GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE)
+                    GLES20.glDepthMask(false)
+                    if (mask and Layers.ATMOSPHERE != 0) drawAtmosphere(lit, atmI, bloomA)
+                    sc.drawRings(view, proj)
+                    sc.endReflection()
+                }
+            }
+        } else {
+            SceneSignal.level = 0f
+        }
+        inputs.halfRate = sc != null && sc.raw >= 1f && c.onRaw >= 1f && (c.arrivedT < 0.0 || c.arrivedT > 2.0)
+        val sceneOn = sc != null && sc.visible
+
         /* ================= draw ================= */
         GLES20.glDepthMask(true)
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         GLES20.glDisable(GLES20.GL_BLEND)
         if (!underBackground) {
             GLES20.glDisable(GLES20.GL_DEPTH_TEST)
-            drawBackground()
+            if (sceneOn) sc!!.drawBehind() else drawBackground()
+            GLES20.glDisable(GLES20.GL_BLEND)
         }
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
 
         /* Earth: base, lighting, shadow, city lights (opaque, writes depth) */
-        if (mask and Layers.EARTH != 0) {
-            GLES20.glEnable(GLES20.GL_CULL_FACE)
-            GLES20.glCullFace(GLES20.GL_BACK)
-            pEarth.use()
-            GLES20.glUniformMatrix4fv(pEarth.u("uModel"), 1, false, earthModel, 0)
-            GLES20.glUniformMatrix4fv(pEarth.u("uViewProj"), 1, false, viewProj, 0)
-            GLES20.glUniform3f(pEarth.u("uCamPos"), camX, camY, camZ)
-            GLES20.glUniform3f(pEarth.u("uL"), light[0], light[1], light[2])
-            GLES20.glUniform3f(pEarth.u("uPole"), earthModel[4], earthModel[5], earthModel[6])
-            GLES20.glUniform1f(pEarth.u("uRelief"), reliefOn)
-            GLES20.glUniform1f(pEarth.u("uLit"), lit)
-            GLES20.glUniform1f(pEarth.u("uCloud"), ((t * 0.003) % 1.0).toFloat())
-            GLES20.glUniform1f(pEarth.u("uCoreA"), if (mask and Layers.CORE != 0) connecting * (0.6f + 0.6f * pulse(t)) + on * (0.28f + 0.06f * sinT(t, config.connectedPulseSec)) else 0f)
-            GLES20.glUniform1f(pEarth.u("uLights"), if (mask and Layers.CITY_LIGHTS != 0) 1f else 0f)
-            GLES20.glUniform1f(pEarth.u("uDots"), if (mask and Layers.CITY_LIGHTS != 0) 1f else 0f)
-            bindTex(0, texDay, pEarth.u("uDay"))
-            bindTex(1, texNight, pEarth.u("uNight"))
-            bindTex(2, texMask, pEarth.u("uMask"))
-            bindTex(3, texNormal, pEarth.u("uNormal"))
-            drawMesh(pEarth, earthMesh)
-            GLES20.glDisable(GLES20.GL_CULL_FACE)
-        }
+        if (mask and Layers.EARTH != 0) drawEarth(mask, lit, coreAEarth, t)
 
         /* everything else: additive, depth tested, no depth writes */
         GLES20.glEnable(GLES20.GL_BLEND)
@@ -887,17 +915,10 @@ class GlobeRenderer(
         }
 
         /* atmosphere: back side shell + bloom halo (breathing) */
-        if (mask and Layers.ATMOSPHERE != 0) {
-            GLES20.glEnable(GLES20.GL_CULL_FACE)
-            GLES20.glCullFace(GLES20.GL_FRONT)
-            pAtmo.use()
-            GLES20.glUniformMatrix4fv(pAtmo.u("uView"), 1, false, view, 0)
-            GLES20.glUniformMatrix4fv(pAtmo.u("uProj"), 1, false, proj, 0)
-            GLES20.glUniform1f(pAtmo.u("uLit"), lit * (0.3f + 0.7f * atmI))
-            drawMesh(pAtmo, atmoMesh)
-            GLES20.glDisable(GLES20.GL_CULL_FACE)
-            billboard(gradBloom, 0f, 0f, -0.3f, 5.6f, bloomA, true)
-        }
+        if (mask and Layers.ATMOSPHERE != 0) drawAtmosphere(lit, atmI, bloomA)
+
+        /* aurora ring walls around the globe (connected scene, behind/in front of the Earth by depth) */
+        if (sceneOn) sc!!.drawRings(view, proj)
 
         /* HUD axis */
         if (mask and Layers.HUD != 0) {
@@ -1122,15 +1143,57 @@ class GlobeRenderer(
         /* background space gradient, composited under everything drawn so far
            (equivalent to the transparent WebGL canvas over the CSS background) */
         if (underBackground) {
-            GLES20.glDisable(GLES20.GL_DEPTH_TEST)
-            GLES20.glBlendFunc(GLES20.GL_ONE_MINUS_DST_ALPHA, GLES20.GL_ONE)
-            drawBackground()
+            if (sceneOn) {
+                /* mountains + cosmic sky under the globe */
+                sc!!.drawUnder()
+            } else {
+                GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+                GLES20.glBlendFunc(GLES20.GL_ONE_MINUS_DST_ALPHA, GLES20.GL_ONE)
+                drawBackground()
+            }
         }
+        /* sun flare and the lake on top */
+        if (sceneOn) sc!!.drawOver()
         GLES20.glDepthMask(true)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
     }
 
     /* ------------------------------------------------------------------ */
+
+    private fun drawEarth(mask: Int, lit: Float, coreA: Float, t: Double) {
+        GLES20.glEnable(GLES20.GL_CULL_FACE)
+        GLES20.glCullFace(GLES20.GL_BACK)
+        pEarth.use()
+        GLES20.glUniformMatrix4fv(pEarth.u("uModel"), 1, false, earthModel, 0)
+        GLES20.glUniformMatrix4fv(pEarth.u("uViewProj"), 1, false, viewProj, 0)
+        GLES20.glUniform3f(pEarth.u("uCamPos"), camX, camY, camZ)
+        GLES20.glUniform3f(pEarth.u("uL"), light[0], light[1], light[2])
+        GLES20.glUniform3f(pEarth.u("uPole"), earthModel[4], earthModel[5], earthModel[6])
+        GLES20.glUniform1f(pEarth.u("uRelief"), reliefOn)
+        GLES20.glUniform1f(pEarth.u("uLit"), lit)
+        GLES20.glUniform1f(pEarth.u("uCloud"), ((t * 0.003) % 1.0).toFloat())
+        GLES20.glUniform1f(pEarth.u("uCoreA"), coreA)
+        GLES20.glUniform1f(pEarth.u("uLights"), if (mask and Layers.CITY_LIGHTS != 0) 1f else 0f)
+        GLES20.glUniform1f(pEarth.u("uDots"), if (mask and Layers.CITY_LIGHTS != 0) 1f else 0f)
+        bindTex(0, texDay, pEarth.u("uDay"))
+        bindTex(1, texNight, pEarth.u("uNight"))
+        bindTex(2, texMask, pEarth.u("uMask"))
+        bindTex(3, texNormal, pEarth.u("uNormal"))
+        drawMesh(pEarth, earthMesh)
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+    }
+
+    private fun drawAtmosphere(lit: Float, atmI: Float, bloomA: Float) {
+        GLES20.glEnable(GLES20.GL_CULL_FACE)
+        GLES20.glCullFace(GLES20.GL_FRONT)
+        pAtmo.use()
+        GLES20.glUniformMatrix4fv(pAtmo.u("uView"), 1, false, view, 0)
+        GLES20.glUniformMatrix4fv(pAtmo.u("uProj"), 1, false, proj, 0)
+        GLES20.glUniform1f(pAtmo.u("uLit"), lit * (0.3f + 0.7f * atmI))
+        drawMesh(pAtmo, atmoMesh)
+        GLES20.glDisable(GLES20.GL_CULL_FACE)
+        billboard(gradBloom, 0f, 0f, -0.3f, 5.6f, bloomA, true)
+    }
 
     private fun setupCamera() {
         val sw = surfaceW.toFloat(); val sh = surfaceH.toFloat()
@@ -1147,6 +1210,8 @@ class GlobeRenderer(
             val tanH = tan(Math.toRadians(15.0)).toFloat() * refAspect / aspect
             fovY = Math.toDegrees(atan2(tanH.toDouble(), 1.0)).toFloat() * 2f
         }
+        slotTopPx = rt
+        slotHPx = rh
         Matrix.perspectiveM(projRaw, 0, fovY, aspect, 0.1f, 100f)
         /* map the slot's NDC to the full surface so glows may extend beyond the slot */
         Matrix.setIdentityM(rectM, 0)
