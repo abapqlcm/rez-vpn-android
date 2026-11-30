@@ -208,6 +208,36 @@ Error: same calm-down, error text + retry countdown in the status line.
   use the `RezAlertDialog` theme; remaining strongSwan screens use the REZ
   colors and Inter Tight.
 
+## 9c. Update v13 (2026-11-30)
+
+* **Subscription links** (`rez/data/SubscriptionLink.kt`, used by
+  `VpnProfileImportActivity.ProfileLoader` for http(s) links): a panel link
+  `/s/<token>` is fetched as `/s/<token>/profile.sswan`; the page itself is
+  fetched too (best effort) to prefill the password from `#pwcp[data-v]`.  Any
+  other link answering HTML (`text/html` or body starting with `<`) is searched
+  for a `.sswan` link (resolved relative to the page URL); none → "This link is
+  a web page, not a VPN profile".  404/410 → "Subscription link is invalid or
+  was rotated", 429 → "Too many requests, try again in 30 s" (Retry-After
+  honoured).  Errors show on the REZ import screen.  Location: GeoIP as before.
+  JVM tests: `app/src/test/java/org/strongswan/android/rez/SubscriptionLinkTest.kt`
+  (local HTTP server + fixtures in `app/src/test/resources/rez/`), run by the
+  `kotlin` CI job; the emulator screenshots also import from a local fixture
+  server (`10.0.2.2:8765`).
+* **Logo**: the panel's shield + keyhole (`_logo.html`), cyan → teal: Compose
+  `Logo()` (header, import, manual entry), adaptive launcher icon
+  (`drawable/ic_launcher_shield_{bg,fg,mono}.xml`, legacy `mipmap-*/ic_app.png`),
+  white vector small icon (`drawable/ic_notification*.xml`, stroke 2.2).
+* **Notification**: accent `#3FD2FF`, live speed refreshed every second
+  (TUN byte delta / elapsed, MB/s with 2 decimals, 1 MB = 1024²), expanded
+  view adds "Stockholm • IKEv2" (imported profiles with a location), cyan
+  Disconnect label; chronometer keeps the connection start.
+* **Globe**: arc progress ease-in-out quad; the server ring restarts at phase 0
+  on the frame the arc head arrives, the marker pops in then with a one-time
+  flash ring + glow.  While connected 5 polar/inclined orbit light lines with
+  comet heads fade in one after another and come and go (3 in low power mode).
+  Debug builds: `am start ... --ez rez_preview_connected true` shows the
+  connected globe without a server (used by the screenshots).
+
 ## 10–13. Build, tests, performance, how to build
 
 See README.md. CI: `.github/workflows/android-apk.yml` (jobs: kotlin quick
