@@ -61,7 +61,7 @@ app/src/main/assets/licenses/InterTight-OFL.txt
 app/src/main/res/font/inter_tight_{300,400,500,600}.ttf
 app/src/main/res/xml/rez_file_paths.xml
 app/src/main/res/mipmap-xxhdpi, mipmap-xxxhdpi, drawable-xxhdpi (new densities)
-.github/workflows/android-apk.yml, .github/scripts/screenshots.sh
+.github/workflows/android-apk.yml
 README.md (REZ), README.strongswan.md (original), docs/REZ_IMPLEMENTATION.md
 ```
 
@@ -241,8 +241,8 @@ Error: same calm-down, error text + retry countdown in the status line.
 ## 10–13. Build, tests, performance, how to build
 
 See README.md. CI: `.github/workflows/android-apk.yml` (jobs: kotlin quick
-check, apk with native libs for armeabi-v7a/arm64-v8a/x86/x86_64, emulator
-screenshots on API 34 x86_64 / SwiftShader).
+check + unit tests, apk with native libs for armeabi-v7a/arm64-v8a/x86/x86_64).
+The emulator screenshots job was removed in v1.4.0.
 
 ## v14: aurora connected scene, quicker reveal, subscription groups (2026-12-01)
 
@@ -297,3 +297,27 @@ or just the JSON array of profile objects. Each profile object is a normal stron
 type, remote, local, optional proposals, dns-servers, split-tunneling, ... and REZ's optional `location`).
 `uuid` must stay stable across updates. An empty list is reported as "The subscription has no profiles";
 429 on profiles.json reports "Too many requests, try again in N s" (Retry-After).
+
+## v1.4.0: optimised connected scene, release signing (2026-12-01)
+
+### Connected scene performance (approved "Optimized" demo, demo4/v14_opt.html)
+- Static sky: nebula / milky way and the three dense star layers (at their mean twinkle) are baked ONCE into a
+  full resolution texture; re-baked only when the surface size or the globe slot changes. Only the sparse sparkle
+  stars are animated in the per-frame sky composite. (ES 2 has no mipmaps for NPOT targets; the bake is sampled 1:1.)
+- Sky aurora curtains: 1/4 resolution per axis, bilinear upscale.
+- Lake reflection source: 1/4 resolution per axis, scissored to the strip the lake reflects (waterline - 370 .. +4
+  demo units) and refreshed every other rendered frame.
+- Offscreen targets are freed when the scene has faded out and on low memory (`onTrimMemory >= RUNNING_LOW`,
+  `onLowMemory`); they are re-created on the next visible frame.
+- Unchanged: Earth textures/shader, disconnected screen, timings, UI, 30 fps once settled, low power fallback.
+
+### Release signing
+- Release APKs are signed with one stable REZ release key so updates install over previous versions (debug APKs
+  from CI are signed with a throwaway per-runner debug key and can't update each other).
+- `app/build.gradle` signs the release build type when `REZ_KEYSTORE_FILE`, `REZ_KEYSTORE_PASSWORD`,
+  `REZ_KEY_ALIAS`, `REZ_KEY_PASSWORD` are set. The keystore is never committed (`*.jks`, `*.keystore` ignored).
+- Tag push `v*`: CI builds `assembleRelease`. With the repo secrets `REZ_KEYSTORE_BASE64`, `REZ_KEYSTORE_PASSWORD`,
+  `REZ_KEY_ALIAS`, `REZ_KEY_PASSWORD` it signs and publishes `rez-vpn.apk` on the GitHub Release; without them it
+  uploads `rez-vpn-release-unsigned-apk`, which is signed offline with the same key and attached to the Release.
+- Release builds are not shrunk (no R8), so they run the same code as the tested debug builds.
+- Stable download link: https://github.com/abapqlcm/rez-vpn-android/releases/latest/download/rez-vpn.apk

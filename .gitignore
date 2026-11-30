@@ -58,3 +58,7 @@ nbproject/
 *.[si]
 .cache/clangd
 compile_commands.json
+
+# REZ VPN: release signing keys are never committed
+*.jks
+*.keystore

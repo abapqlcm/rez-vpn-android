@@ -838,8 +838,8 @@ class GlobeRenderer(
             if (sc.visible) {
                 sc.layout(surfaceW, surfaceH, slotTopPx, slotHPx, viewProj)
                 sc.prepare()
-                if (sc.wantsReflection) {
-                    /* low resolution copy of what the lake reflects */
+                if (sc.reflectionDue()) {
+                    /* 1/4 resolution copy of the strip the lake reflects (every other frame) */
                     sc.beginReflection()
                     if (mask and Layers.EARTH != 0) drawEarth(mask, lit, coreAEarth, t)
                     GLES20.glEnable(GLES20.GL_BLEND)
@@ -1407,6 +1407,11 @@ class GlobeRenderer(
     }
 
     /** true if the surface was set up for a different quality level */
+    /** free the connected scene's offscreen targets (low memory); GL thread */
+    fun trimMemory() {
+        if (!failed) scene?.releaseTargets()
+    }
+
     fun needsRebuild(): Boolean = builtLowPower != inputs.lowPower
 
     companion object {

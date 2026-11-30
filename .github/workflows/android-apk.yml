@@ -1,5 +1,9 @@
-# REZ VPN: build the debug APK (Kotlin/Compose UI + native strongSwan charon)
+# REZ VPN: build the APK (Kotlin/Compose UI + native strongSwan charon)
 # Based on strongSwan's upstream Android CI (NDK + OpenSSL build via scripts/test.sh).
+# Branch pushes build the debug APK.  Tag pushes (v*) build the release APK:
+# signed with the stable REZ release key when the REZ_KEYSTORE_* repo secrets
+# exist (then published as rez-vpn.apk on a GitHub Release), otherwise
+# uploaded unsigned as an artifact to be signed with the release key offline.
 name: Android APK
 
 on:
@@ -36,6 +40,8 @@ jobs:
 
   apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       TEST: android
       OS_NAME: linux
@@ -45,7 +51,8 @@ jobs:
       CCACHE_MAXSIZE: 400M
       # since the NDK might be newly installed, we have to use this to avoid cache misses
       CCACHE_COMPILERCHECK: content
-      ANDROID_GRADLE_TASKS: assembleDebug
+      ANDROID_GRADLE_TASKS: ${{ startsWith(github.ref, 'refs/tags/v') && 'assembleRelease' || 'assembleDebug' }}
+      REZ_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '' }}
       ANDROID_GRADLE_ARGS: --stacktrace
     steps:
       - uses: actions/checkout@v6
@@ -84,7 +91,27 @@ jobs:
         env:
           ANDROID_NDK_ROOT: ${{ steps.ndk-install.outputs.ANDROID_NDK_ROOT }}
         run: ./scripts/test.sh build-deps
-      - name: Build debug APK (charon + app)
+      - name: Release keystore (from repo secrets, if set)
+        if: env.REZ_RELEASE == '1'
+        env:
+          KS_B64: ${{ secrets.REZ_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.REZ_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.REZ_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.REZ_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/rez-release.jks"
+            {
+              echo "REZ_KEYSTORE_FILE=$RUNNER_TEMP/rez-release.jks"
+              echo "REZ_KEYSTORE_PASSWORD=$KS_PASS"
+              echo "REZ_KEY_ALIAS=$KEY_ALIAS"
+              echo "REZ_KEY_PASSWORD=$KEY_PASS"
+            } >> "$GITHUB_ENV"
+            echo "release key available: the APK will be signed"
+          else
+            echo "no REZ_KEYSTORE_* secrets: building an unsigned release APK"
+          fi
+      - name: Build APK (charon + app)
         env:
           ANDROID_NDK_ROOT: ${{ steps.ndk-install.outputs.ANDROID_NDK_ROOT }}
         run: |
@@ -93,45 +120,31 @@ jobs:
           ccache -s
       - name: List APK
         run: |
-          ls -la src/frontends/android/app/build/outputs/apk/debug/
-          unzip -l src/frontends/android/app/build/outputs/apk/debug/*.apk | grep -E "\.so$|assets/earth" || true
+          ls -la src/frontends/android/app/build/outputs/apk/*/
+          unzip -l src/frontends/android/app/build/outputs/apk/*/*.apk | grep -E "\.so$|assets/earth" || true
       - uses: actions/upload-artifact@v6
+        if: env.REZ_RELEASE != '1'
         with:
           name: rez-vpn-debug-apk
           path: src/frontends/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-
-  # optional: screenshots on an emulator (no VPN server is contacted except a
-  # TEST-NET documentation address that is never routed)
-  screenshots:
-    needs: apk
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v6
-        with:
-          name: rez-vpn-debug-apk
-          path: apk
-      - name: Enable KVM
+      - name: Publish GitHub Release (signed rez-vpn.apk)
+        if: env.REZ_RELEASE == '1' && env.REZ_KEYSTORE_FILE != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Run emulator and take screenshots
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          arch: x86_64
-          target: google_apis
-          profile: pixel_6
-          cores: 4
-          ram-size: 4096M
-          disable-animations: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash .github/scripts/screenshots.sh
+          OUT=src/frontends/android/app/build/outputs/apk/release
+          cp "$OUT/app-release.apk" rez-vpn.apk
+          "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs rez-vpn.apk | grep -i "SHA-256"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" rez-vpn.apk --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" rez-vpn.apk --title "REZ VPN $GITHUB_REF_NAME" --notes "REZ VPN $GITHUB_REF_NAME (Android)"
+          fi
+          rm -f "$REZ_KEYSTORE_FILE"
       - uses: actions/upload-artifact@v6
-        if: always()
+        if: env.REZ_RELEASE == '1' && env.REZ_KEYSTORE_FILE == ''
         with:
-          name: rez-vpn-screenshots
-          path: shots/
+          name: rez-vpn-release-unsigned-apk
+          path: src/frontends/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error

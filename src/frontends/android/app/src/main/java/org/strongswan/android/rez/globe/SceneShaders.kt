@@ -50,6 +50,18 @@ vec3 curtain(float x,float q,float t,float hue){
 }
 """
 
+
+    /** dense star layer (cell grid); twinkle scaled by uTw (0 = mean brightness) */
+    private const val STAR_L = """
+float starL(vec2 p,float cell,float thr,float sz,out vec3 tint){
+  vec2 g=p/cell,i=floor(g);float h=h21(i+cell*7.31);tint=vec3(1.);if(h<thr)return 0.;
+  vec2 o=h22(i+3.7)*.7+.15;vec2 d=(g-i-o)*cell;float b=pow(h21(i+11.3),5.)*.85+.15;
+  float tws=.65+.35*sin(uT*(1.3+3.*h21(i+5.1))+h*40.)*uTw;
+  float hc=h21(i+21.7);tint=hc<.2?vec3(.75,.62,1.):(hc<.32?vec3(1.,.86,.7):vec3(.82,.9,1.));
+  float r=sz*(.6+.8*b);return b*tws*exp(-dot(d,d)/(r*r));
+}
+"""
+
     /**
      * Shared mapping of a fragment to demo units.  uRes = render target size
      * (px), uMap.x = demo units per target pixel, uMap.y = demo y of the
@@ -82,8 +94,16 @@ void main(){
 }
 """
 
-    /** nebula / milky way haze of the cosmic sky (baked once at half resolution) */
+    /**
+     * Static part of the cosmic sky, baked ONCE into a full resolution
+     * texture (again only when the surface size or slot changes): nebula /
+     * milky way haze and the three dense star layers at their mean twinkle
+     * (optimised v14).  Only the sparse sparkle stars stay animated in [SKY_FS].
+     */
     val NEBULA_FS = PREC + NOISE + MAP + """
+uniform float uT;
+const float uTw=0.;
+""" + STAR_L + """
 void main(){
   vec2 p=demoP();
   vec2 bd=vec2(.86,-.5);float dl=dot(p-vec2(40.,360.),vec2(-bd.y,bd.x))/120.;
@@ -93,11 +113,18 @@ void main(){
   vec3 csm=vec3(.006,.008,.03)+vec3(.01,.02,.06)*(1.-clamp(p.y/844.,0.,1.));
   csm+=vec3(.16,.07,.30)*band*pow(neb,1.8)*1.1+vec3(.05,.10,.26)*pow(neb2,2.5)*.6;
   csm+=vec3(.12,.05,.22)*pow(fbm(p/70.+vec2(1.,5.)),3.5)*smoothstep(400.,40.,p.y)*.6;
+  if(p.y<700.){
+    vec3 tn;float s;vec3 st=vec3(0.);
+    s=starL(p,3.2,.80-.25*band,.32,tn);st+=tn*s*(.35+.6*band);
+    s=starL(p+vec2(31.,7.),7.,.86,.45,tn);st+=tn*s*.8;
+    s=starL(p+vec2(5.,53.),17.,.88,.62,tn);st+=tn*s*1.1;
+    csm+=st*(1.-smoothstep(560.,700.,p.y));
+  }
   gl_FragColor=vec4(csm,1.);
 }
 """
 
-    /** aurora curtains in the sky (half resolution, every frame) */
+    /** aurora curtains in the sky (1/4 resolution per axis, bilinear upscale; every frame) */
     val AURORA_FS = PREC + NOISE + MAP + """
 uniform float uT;
 void main(){
@@ -119,7 +146,8 @@ void main(){
 
     /**
      * Sky composite (full resolution): the app's gradient blended to the
-     * cosmic sky, stars (twinkle off when uTw = 0), moon, aurora texture.
+     * baked cosmic sky (nebula + stars), sparkle stars (twinkle off when
+     * uTw = 0), moon, upscaled aurora texture.
      * With uSky = uAur = uMoonA = 0 it is exactly the app's background.
      */
     val SKY_FS = PREC + """
@@ -132,20 +160,13 @@ uniform float uSky;
 uniform float uAur;
 uniform float uMoonA;
 uniform vec2 uMoonC;
-uniform sampler2D uNeb;
+uniform sampler2D uStat;
 uniform sampler2D uAurT;
 uniform sampler2D uMoon;
 vec3 appBg(vec2 q){
   float tt=length(vec2((q.x-.5)/.6,(q.y-.3)/.3));
   vec3 c0=vec3(.031,.165,.345),c1=vec3(.020,.102,.227),c2=vec3(.012,.051,.125),c3=vec3(.004,.024,.059);
   return tt<.35?mix(c0,c1,tt/.35):(tt<.65?mix(c1,c2,(tt-.35)/.3):mix(c2,c3,clamp((tt-.65)/.35,0.,1.)));
-}
-float starL(vec2 p,float cell,float thr,float sz,out vec3 tint){
-  vec2 g=p/cell,i=floor(g);float h=h21(i+cell*7.31);tint=vec3(1.);if(h<thr)return 0.;
-  vec2 o=h22(i+3.7)*.7+.15;vec2 d=(g-i-o)*cell;float b=pow(h21(i+11.3),5.)*.85+.15;
-  float tws=.65+.35*sin(uT*(1.3+3.*h21(i+5.1))+h*40.)*uTw;
-  float hc=h21(i+21.7);tint=hc<.2?vec3(.75,.62,1.):(hc<.32?vec3(1.,.86,.7):vec3(.82,.9,1.));
-  float r=sz*(.6+.8*b);return b*tws*exp(-dot(d,d)/(r*r));
 }
 void main(){
   vec2 uv=gl_FragCoord.xy/uRes;
@@ -154,15 +175,11 @@ void main(){
   vec3 col=base;
   if(uSky>0.){
     vec2 p=demoP();
-    vec3 csm=texture2D(uNeb,uv).rgb+base*.38;
+    vec3 csm=texture2D(uStat,uv).rgb+base*.38;
     col=mix(base,csm,uSky);
     if(p.y<700.){
-      vec2 bd=vec2(.86,-.5);float dl=dot(p-vec2(40.,360.),vec2(-bd.y,bd.x))/120.;
-      float band=exp(-dl*dl*1.4);
-      vec3 tn;float s;vec3 st=vec3(0.);
-      s=starL(p,3.2,.80-.25*band,.32,tn);st+=tn*s*(.35+.6*band);
-      s=starL(p+vec2(31.,7.),7.,.86,.45,tn);st+=tn*s*.8;
-      s=starL(p+vec2(5.,53.),17.,.88,.62,tn);st+=tn*s*1.1;
+      /* sparse sparkle stars: the only animated stars (the rest is baked) */
+      vec3 st=vec3(0.);
       { vec2 g=p/46.,i=floor(g);float h=h21(i+.77);if(h>.83){vec2 d=(g-i-(h22(i+1.3)*.6+.2))*46.;
          float tw=.55+.45*sin(uT*(.9+h21(i+2.)*2.)+h*30.)*uTw+.45*(1.-uTw)*.5;float b=tw*(.5+.5*h21(i+9.));vec3 tc=h21(i+4.)<.45?vec3(.8,.55,1.):vec3(.75,.92,1.);
          float core=exp(-dot(d,d)/1.1);float sp=exp(-abs(d.x)*1.3)*exp(-d.y*d.y*3.)+exp(-abs(d.y)*1.3)*exp(-d.x*d.x*3.);

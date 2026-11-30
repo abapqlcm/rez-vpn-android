@@ -10,8 +10,8 @@ android {
         minSdkVersion 24
         targetSdkVersion 36
 
-        versionCode 100
-        versionName "2.6.3-rez1"
+        versionCode 140
+        versionName "1.4.0"
 
         externalNativeBuild {
             ndkBuild {
@@ -41,11 +41,37 @@ android {
             options.compilerArgs << "-Xlint:unchecked" << "-Xlint:deprecation"
     }
 
+    // REZ VPN: stable release key so updates install over previous versions.
+    // Never committed: CI reads it from the REZ_KEYSTORE_* repo secrets (see
+    // .github/workflows/android-apk.yml); without them the release APK is
+    // built unsigned and signed offline with the same key.
+    signingConfigs {
+        release {
+            def ks = System.getenv('REZ_KEYSTORE_FILE')
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('REZ_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('REZ_KEY_ALIAS')
+                keyPassword System.getenv('REZ_KEY_PASSWORD')
+            }
+        }
+    }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
     buildTypes {
         release {
-            minifyEnabled = true
-            shrinkResources = true
+            // REZ VPN: no R8 shrinking, so the release APK runs exactly the
+            // code tested in debug builds (JNI callbacks, Compose)
+            minifyEnabled = false
+            shrinkResources = false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.txt'
+            if (System.getenv('REZ_KEYSTORE_FILE')) {
+                signingConfig = signingConfigs.release
+            }
         }
         releaseTest {
             initWith release

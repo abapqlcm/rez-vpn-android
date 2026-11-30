@@ -77,10 +77,17 @@ class Fbo(val w: Int, val h: Int, depth: Boolean) {
 
 /**
  * The connected scene of demo v14, drawn with the globe renderer's GL
- * context: cosmic sky + nebula (baked at half resolution), stars, moon,
- * aurora curtains (half resolution), snowy mountains, sun flare, aurora ring
- * walls around the globe and a lake reflecting the scene (low resolution
- * offscreen copy).  Low power: everything static, no rings, no reflection.
+ * context: cosmic sky, moon, aurora curtains, snowy mountains, sun flare,
+ * aurora ring walls around the globe and a lake reflecting the scene.
+ * Low power: everything static, no rings, no reflection.
+ *
+ * Optimised pipeline (approved "Optimized" v14, demo4/v14_opt.html):
+ *  - nebula + the three dense star layers are baked ONCE into a full
+ *    resolution texture (re-baked only when the surface size / slot changes,
+ *    freed on low memory); only the sparse sparkle stars animate
+ *  - sky aurora curtains render at 1/4 resolution per axis, bilinear upscale
+ *  - the lake's reflection source renders at 1/4 resolution per axis,
+ *    scissored to the strip the lake actually reflects, every other frame
  *
  * 2D passes are laid out in the demo's units: the screen is 390 units wide,
  * y runs down, the top of the globe slot is at y = 84 and the waterline is
@@ -101,11 +108,15 @@ class AuroraScene(private val assets: AssetManager, val lowPower: Boolean) {
 
     private var texMoon = 0
     private var texMtn = 0
-    private var neb: Fbo? = null
+    /** baked static sky: nebula + dense stars (full resolution) */
+    private var stat: Fbo? = null
     private var aur: Fbo? = null
     private var refl: Fbo? = null
     private var bakedKey = ""
     private var aurBaked = false
+    /** reflection rendered at least once into the current target */
+    private var reflValid = false
+    private var reflFrame = 0
 
     /* layout (demo units) */
     private var sw = 1
@@ -166,9 +177,22 @@ class AuroraScene(private val assets: AssetManager, val lowPower: Boolean) {
         }
         texMoon = loadRgb("scene/moon_512.jpg")
         texMtn = loadStraightRgba("scene/mountains_1024.webp")
-        neb = null; aur = null; refl = null
+        stat = null; aur = null; refl = null
         bakedKey = ""
         aurBaked = false
+        reflValid = false
+    }
+
+    /**
+     * Free the offscreen targets (baked sky, aurora, reflection); they are
+     * re-created and re-baked on the next visible frame.  GL thread only.
+     */
+    fun releaseTargets() {
+        stat?.delete(); aur?.delete(); refl?.delete()
+        stat = null; aur = null; refl = null
+        bakedKey = ""
+        aurBaked = false
+        reflValid = false
     }
 
     /* ------------------------------------------------------------------ */
@@ -187,20 +211,28 @@ class AuroraScene(private val assets: AssetManager, val lowPower: Boolean) {
         land = ss(GlMath.lin(s, 0.25f, 1f))
         time = if (raw > 0f) (time + dt) % 2400.0 else 0.0
         SceneSignal.level = s
+        /* hidden again: give the offscreen memory back */
+        if (raw <= 0f && stat != null) releaseTargets()
     }
 
     val visible: Boolean get() = raw > 0f
 
     private fun ss(x: Float) = x * x * (3f - 2f * x)
 
+    private companion object {
+        /** sky aurora target, per axis */
+        const val AUR_SCALE = 0.25f
+        /** lake reflection target, per axis */
+        const val REFL_SCALE = 0.25f
+        /** reflected strip around the waterline (demo units): the lake reads
+            up to ~355 units above it (330 fade + ripple blur taps) */
+        const val REFL_BAND_UP = 370f
+        const val REFL_BAND_DOWN = 4f
+    }
+
     /** layout of the 2D layers from the globe slot; flare from the projection */
     fun layout(surfaceW: Int, surfaceH: Int, slotTop: Float, slotH: Float, viewProj: FloatArray) {
-        if (surfaceW != sw || surfaceH != sh) {
-            neb?.delete(); aur?.delete(); refl?.delete()
-            neb = null; aur = null; refl = null
-            bakedKey = ""
-            aurBaked = false
-        }
+        if (surfaceW != sw || surfaceH != sh) releaseTargets()
         sw = surfaceW; sh = surfaceH
         u = sw / 390f
         yOff = 84f - slotTop / u
@@ -214,16 +246,17 @@ class AuroraScene(private val assets: AssetManager, val lowPower: Boolean) {
     }
 
     private fun ensureTargets() {
-        if (neb == null) {
-            neb = Fbo(max(1, sw / 2), max(1, sh / 2), false)
-            aur = Fbo(max(1, sw / 2), max(1, sh / 2), false)
-            if (!lowPower) refl = Fbo(max(1, (sw * 0.35f).roundToInt()), max(1, (sh * 0.35f).roundToInt()), true)
+        if (stat == null) {
+            stat = Fbo(sw, sh, false)
+            aur = Fbo(max(1, (sw * AUR_SCALE).roundToInt()), max(1, (sh * AUR_SCALE).roundToInt()), false)
+            if (!lowPower) refl = Fbo(max(1, (sw * REFL_SCALE).roundToInt()), max(1, (sh * REFL_SCALE).roundToInt()), true)
+            reflValid = false
         }
     }
 
     /**
-     * Offscreen passes before the main frame: nebula (when the layout
-     * changes), aurora curtains (every frame; once in low power mode).
+     * Offscreen passes before the main frame: static sky bake (when the
+     * layout changes), aurora curtains (every frame; once in low power mode).
      * Leaves framebuffer 0 bound with the full viewport.
      */
     fun prepare() {
@@ -236,7 +269,8 @@ class AuroraScene(private val assets: AssetManager, val lowPower: Boolean) {
         if (key != bakedKey) {
             bakedKey = key
             aurBaked = false
-            val f = neb!!
+            reflValid = false
+            val f = stat!!
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, f.fb)
             GLES20.glViewport(0, 0, f.w, f.h)
             pNeb.use()
@@ -258,14 +292,34 @@ class AuroraScene(private val assets: AssetManager, val lowPower: Boolean) {
         GLES20.glDepthMask(true)
     }
 
-    /** reflection source available (lake ripples sample it) */
-    val wantsReflection: Boolean get() = !lowPower && visible && land > 0f
+    /**
+     * Reflection source due this frame (lake ripples sample it): every
+     * other frame, and whenever the target has no valid content yet.
+     * Call once per frame, after [prepare].
+     */
+    fun reflectionDue(): Boolean {
+        if (lowPower || !visible || land <= 0f || refl == null) return false
+        reflFrame++
+        return !reflValid || (reflFrame and 1) == 0
+    }
 
-    /** bind the reflection target, cleared; draw sky + mountains (opaque order) */
+    /**
+     * Bind the reflection target, scissored to the reflected strip (demo y
+     * from the waterline up to the farthest row the lake samples), cleared;
+     * draw sky + mountains (opaque order).
+     */
     fun beginReflection() {
         val f = refl ?: return
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, f.fb)
         GLES20.glViewport(0, 0, f.w, f.h)
+        /* target rows: row 0 = bottom of the screen; demo y grows downwards */
+        val pxPerUnit = f.h / hs
+        val yTop = yw - REFL_BAND_UP
+        val yBot = yw + REFL_BAND_DOWN
+        val r0 = max(0, ((yOff + hs - yBot) * pxPerUnit).toInt() - 1)
+        val r1 = min(f.h, kotlin.math.ceil((yOff + hs - yTop) * pxPerUnit).toInt() + 2)
+        GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
+        GLES20.glScissor(0, r0, f.w, max(1, r1 - r0))
         GLES20.glClearColor(0f, 0f, 0f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
@@ -280,6 +334,8 @@ class AuroraScene(private val assets: AssetManager, val lowPower: Boolean) {
     }
 
     fun endReflection() {
+        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+        reflValid = true
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         GLES20.glViewport(0, 0, sw, sh)
         GLES20.glClearColor(0f, 0f, 0f, 0f)
@@ -337,7 +393,7 @@ class AuroraScene(private val assets: AssetManager, val lowPower: Boolean) {
             GLES20.glUniform1f(pLake.u("uLake"), land)
             GLES20.glUniform1f(pLake.u("uYW"), yw)
             GLES20.glUniform2f(pLake.u("uScr"), yOff, hs)
-            val r = refl
+            val r = if (reflValid) refl else null
             GLES20.glUniform1f(pLake.u("uReflOn"), if (r != null) 1f else 0f)
             bind(0, r?.tex ?: texMoon, pLake.u("uRefl"))
             fullQuad(pLake)
@@ -397,7 +453,7 @@ class AuroraScene(private val assets: AssetManager, val lowPower: Boolean) {
         GLES20.glUniform1f(pSky.u("uAur"), aurA)
         GLES20.glUniform1f(pSky.u("uMoonA"), sky)
         GLES20.glUniform2f(pSky.u("uMoonC"), 336f, 124f)
-        bind(0, neb?.tex ?: texMoon, pSky.u("uNeb"))
+        bind(0, stat?.tex ?: texMoon, pSky.u("uStat"))
         bind(1, aur?.tex ?: texMoon, pSky.u("uAurT"))
         bind(2, texMoon, pSky.u("uMoon"))
         fullQuad(pSky)

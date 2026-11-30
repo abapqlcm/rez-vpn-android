@@ -14,6 +14,8 @@ import android.graphics.PixelFormat
 import android.opengl.GLSurfaceView
 import android.os.Handler
 import android.os.Looper
+import android.content.ComponentCallbacks2
+import android.content.res.Configuration
 import android.view.Choreographer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
@@ -60,6 +62,20 @@ class GlobeSurfaceView(
             updateLoop()
         }
     private var resumed = false
+    private val renderer: GlobeRenderer
+
+    /** low memory: drop the connected scene's offscreen targets (re-baked when needed) */
+    private val memoryCallbacks = object : ComponentCallbacks2 {
+        override fun onTrimMemory(level: Int) {
+            if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) queueEvent { renderer.trimMemory() }
+        }
+
+        override fun onLowMemory() {
+            queueEvent { renderer.trimMemory() }
+        }
+
+        override fun onConfigurationChanged(newConfig: Configuration) {}
+    }
 
     init {
         /* OpenGL ES 3 when available (ETC2 compressed 8K Earth textures), else ES 2 */
@@ -68,9 +84,10 @@ class GlobeSurfaceView(
         holder.setFormat(PixelFormat.RGBA_8888)
         preserveEGLContextOnPause = true
         val main = Handler(Looper.getMainLooper())
-        setRenderer(GlobeRenderer(context.assets, inputs, resources.displayMetrics.density) { msg ->
+        renderer = GlobeRenderer(context.assets, inputs, resources.displayMetrics.density) { msg ->
             main.post { onFailure(msg) }
-        })
+        }
+        setRenderer(renderer)
         renderMode = RENDERMODE_WHEN_DIRTY
     }
 
@@ -109,7 +126,13 @@ class GlobeSurfaceView(
         Choreographer.getInstance().postFrameCallback(this)
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        context.applicationContext.registerComponentCallbacks(memoryCallbacks)
+    }
+
     override fun onDetachedFromWindow() {
+        context.applicationContext.unregisterComponentCallbacks(memoryCallbacks)
         running = false
         Choreographer.getInstance().removeFrameCallback(this)
         super.onDetachedFromWindow()
