@@ -356,6 +356,7 @@ public class VpnProfileImportActivity extends AppCompatActivity
 			{	/* REZ VPN: prefill the password from the subscription page,
 				 * the user can still change it before importing */
 				mUi.setPassword(data.Password);
+				mUi.setPasswordFromPage(true);
 			}
 		}
 

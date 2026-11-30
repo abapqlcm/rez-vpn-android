@@ -82,6 +82,8 @@ class ImportUiModel {
     var usernameError by mutableStateOf<String?>(null)
     var password by mutableStateOf("")
     var passwordLocked by mutableStateOf(false)
+    /** the password was read from the subscription page */
+    var passwordFromPage by mutableStateOf(false)
 
     var showUserCert by mutableStateOf(false)
     var userCertTitle by mutableStateOf("")
@@ -255,7 +257,11 @@ private fun ImportForm(m: ImportUiModel, modifier: Modifier) {
                         password = true,
                         locked = m.passwordLocked,
                         placeholder = "Password",
-                        helper = if (m.passwordLocked) "Provided by the profile" else "Leave empty to enter it when connecting"
+                        helper = when {
+                            m.passwordLocked -> "Provided by the profile"
+                            m.passwordFromPage && m.password.isNotEmpty() -> "Filled in from your subscription page"
+                            else -> "Leave empty to enter it when connecting"
+                        }
                     )
                 }
             }

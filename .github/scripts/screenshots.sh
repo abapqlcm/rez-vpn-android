@@ -97,7 +97,8 @@ cat > subfix/s/AbC123_x/profile.sswan <<'J'
 {"uuid":"5a1d0c2e-9b7f-4e21-8c3d-2f6a7b8c9d01","name":"REZ VPN","type":"ikev2-eap","remote":{"addr":"13.49.94.28","certreq":false},"local":{"eap_id":"rez"}}
 J
 echo '<!doctype html><html><body><p>Welcome</p></body></html>' > subfix/plain/index.html
-(cd subfix && python3 -m http.server 8765 --bind 0.0.0.0 > ../subfix.log 2>&1 &)
+python3 -m http.server 8765 --bind 0.0.0.0 --directory subfix > subfix.log 2>&1 < /dev/null &
+SUBFIX_PID=$!
 sleep 2
 sub_link() {
   adb shell am start -W -n $PKG/org.strongswan.android.rez.RezActivity
@@ -121,6 +122,9 @@ sub_link "http://10.0.2.2:8765/s/missing" 06g_sub_404
 shot 06g_sub_404_error 6
 tap_desc "Close" ; sleep 2
 cp subfix.log shots/subfix_server.log || true
+# the web server must not outlive the script (it would keep the CI step open)
+kill $SUBFIX_PID 2>/dev/null || true
+tap_desc "Home" ; sleep 2
 
 # 2) the test profile that is connected (TEST-NET address, never answers)
 cat > test.sswan <<'J'
@@ -158,8 +162,11 @@ shot 14_after_timeout 170
 # connected look of the globe (debug-only preview extra, no server involved):
 # arc arrival ring/flash at Stockholm and the polar light lines
 adb shell am force-stop $PKG ; sleep 2
-adb shell am start -W -n $PKG/org.strongswan.android.rez.RezActivity --ez rez_preview_connected true
-shot 15a_preview_turning 2
+adb shell am start -n $PKG/org.strongswan.android.rez.RezActivity --ez rez_preview_connected true
+# burst without UI dumps: turn (2.5 s) + arc (1.8 s), the server ring and the
+# arrival flash start on the frame the arc head reaches Stockholm
+for i in $(seq -w 1 16); do adb exec-out screencap -p > shots/15_burst_$i.png; sleep 0.3; done
+shot 15a_preview_turning 1
 shot 15b_preview_arc 1
 shot 15c_preview_arrival 1
 shot 15d_preview_arrival 1
