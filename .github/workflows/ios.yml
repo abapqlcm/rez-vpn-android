@@ -44,7 +44,7 @@ jobs:
             -scheme RezVPN \
             -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.name }}" \
             -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_ALLOWED=NO -IDEBuildingContinueBuildingAfterErrors=YES
 
       - name: Boot simulator and install the app
         run: |

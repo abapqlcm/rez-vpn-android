@@ -254,7 +254,7 @@ fragment float4 particleFragment(ParticleVaryings in [[stage_in]],
                                  float2 pointCoord [[point_coord]],
                                  constant ParticleUniforms &u [[buffer(1)]]) {
     float d = length(pointCoord - 0.5);
-    if (d > 0.5) discard;
+    if (d > 0.5) discard_fragment();
     return float4(0.5, 0.8, 1.0, (0.06 + in.a * 0.35) * (1.0 - d * 2.0) * u.a);
 }
 
@@ -292,7 +292,7 @@ vertex TubeVaryings tubeVertex(uint vid [[vertex_id]],
 
 fragment float4 orbitFragment(TubeVaryings in [[stage_in]],
                               constant TubeUniforms &u [[buffer(1)]]) {
-    if (in.uv.x > u.d) discard;
+    if (in.uv.x > u.d) discard_fragment();
     float g = 0.45 + 0.55 * pow(fract(in.uv.x - u.t), 5.0)
             + 0.25 * pow(fract(in.uv.x * 3.0 - u.t * 2.0), 12.0);
     float edge = pow(max(dot(in.n, in.v), 0.0), 0.8);
@@ -316,7 +316,7 @@ fragment float4 polarFragment(TubeVaryings in [[stage_in]],
 fragment float4 arcFragment(TubeVaryings in [[stage_in]],
                             constant TubeUniforms &u [[buffer(1)]]) {
     float x = in.uv.x;
-    if (x > u.d) discard;                       // u.d = arc progress uP
+    if (x > u.d) discard_fragment();                       // u.d = arc progress uP
     float base = 0.9 * smoothstep(0.0, 0.06, x);
     float head = exp(-pow((x - u.d) * 26.0, 2.0)) * 2.0;
     float flow = 0.9 * pow(0.5 + 0.5 * sin((x * 6.0 - u.t) * 6.283), 10.0)
@@ -330,7 +330,7 @@ fragment float4 arcFragment(TubeVaryings in [[stage_in]],
 fragment float4 arcGlowFragment(TubeVaryings in [[stage_in]],
                                 constant TubeUniforms &u [[buffer(1)]]) {
     float x = in.uv.x;
-    if (x > u.d) discard;                       // u.d = arc progress uP
+    if (x > u.d) discard_fragment();                       // u.d = arc progress uP
     float e = abs(dot(normalize(in.n), normalize(in.v)));
     float g = e * e * e;
     float fade = smoothstep(0.0, 0.05, x) * smoothstep(0.0, 0.04, 1.0 - x + 0.04);
@@ -425,7 +425,7 @@ fragment float4 spriteFragment(SpriteVaryings in [[stage_in]],
                                texture2d<float> gradTex [[texture(0)]]) {
     constexpr sampler s(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
     float d = length(pointCoord - 0.5) * 2.0;
-    if (d > 1.0) discard;
+    if (d > 1.0) discard_fragment();
     float4 g = gradTex.sample(s, float2(d, 0.5));
     return float4(g.rgb * in.color.rgb, g.a * in.color.a);
 }
@@ -461,7 +461,7 @@ fragment float4 billboardFragment(BillboardVaryings in [[stage_in]],
                                   constant BillboardUniforms &u [[buffer(1)]]) {
     constexpr sampler s(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
     float d = length(in.c);
-    if (d > 1.0) discard;
+    if (d > 1.0) discard_fragment();
     float4 g = gradTex.sample(s, float2(d, 0.5));
     return float4(g.rgb, g.a * u.a);
 }
