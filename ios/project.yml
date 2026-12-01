@@ -1,0 +1,96 @@
+# REZ VPN iOS — XcodeGen project spec
+#   xcodegen generate   ->  RezVPN.xcodeproj
+# Sources: RezVPN/ (SwiftUI app + Metal renderer, shaders compiled as resources)
+name: RezVPN
+options:
+  bundleIdPrefix: com.rez
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_BITCODE: "NO"
+    TARGETED_DEVICE_FAMILY: "1"
+    GENERATE_INFOPLIST_FILE: "NO"
+
+targets:
+  RezVPN:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: RezVPN
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rez.vpn
+        CODE_SIGN_ENTITLEMENTS: RezVPN/RezVPN.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    info:
+      path: RezVPN/Info.plist
+      properties:
+        CFBundleDisplayName: REZ VPN
+        CFBundleName: RezVPN
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+        UIAppFonts:
+          - inter_tight_300.ttf
+          - inter_tight_400.ttf
+          - inter_tight_500.ttf
+          - inter_tight_600.ttf
+        NSCameraUsageDescription: REZ VPN uses the camera to scan VPN profile QR codes.
+        LSApplicationQueriesSchemes: []
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: strongSwan VPN Profile
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - org.strongswan.sswan
+          - CFBundleTypeName: VPN Configuration
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.data
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: org.strongswan.sswan
+            UTTypeDescription: strongSwan VPN Profile
+            UTTypeConformsTo:
+              - public.data
+              - public.json
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - sswan
+              public.mime-type:
+                - application/json
+          - UTTypeIdentifier: com.rez.vpn.sswan
+            UTTypeDescription: REZ VPN Profile
+            UTTypeConformsTo:
+              - org.strongswan.sswan
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - sswan
+
+schemes:
+  RezVPN:
+    build:
+      targets:
+        RezVPN: all
+    run:
+      config: Debug
+    archive:
+      config: Release

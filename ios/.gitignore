@@ -1,0 +1,6 @@
+build/
+build-device/
+*.xcodeproj/
+artifacts/
+Payload/
+*.ipa

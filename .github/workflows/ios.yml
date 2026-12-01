@@ -1,0 +1,110 @@
+# REZ VPN iOS CI (the reviewer moves this to .github/workflows/ios.yml)
+# Build for the simulator, screenshot the demo states, package an unsigned IPA.
+name: ios
+
+on:
+  push:
+    branches: [ios]
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: ios
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Pick an iPhone Pro simulator
+        id: sim
+        run: |
+          # an available iPhone <n> Pro simulator, else any available iPhone
+          LIST=$(xcrun simctl list devices available)
+          NAME=$(echo "$LIST" | grep -oE 'iPhone [0-9]+ Pro( Max)? \([0-9A-F-]+\)' | head -1 | sed -E 's/ \([0-9A-F-]+\)$//')
+          if [ -z "$NAME" ]; then
+            NAME=$(echo "$LIST" | grep -oE 'iPhone [^(]+ \([0-9A-F-]+\)' | head -1 | sed -E 's/ \([0-9A-F-]+\)$//')
+          fi
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "Using simulator: $NAME"
+
+      - name: Build (iOS Simulator, Debug)
+        run: |
+          xcodebuild build \
+            -project RezVPN.xcodeproj \
+            -scheme RezVPN \
+            -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.name }}" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Boot simulator and install the app
+        run: |
+          xcrun simctl boot "${{ steps.sim.outputs.name }}" 2>/dev/null || true
+          xcrun simctl bootstatus "${{ steps.sim.outputs.name }}" -b
+          APP=$(find build/Build/Products/Debug-iphonesimulator -maxdepth 1 -name 'RezVPN.app' | head -1)
+          test -n "$APP" || { echo "RezVPN.app not found"; exit 1; }
+          xcrun simctl install booted "$APP"
+
+      - name: Screenshot home (disconnected)
+        run: |
+          mkdir -p artifacts
+          xcrun simctl launch booted com.rez.vpn -RezDemoState disconnected
+          sleep 8
+          xcrun simctl io booted screenshot artifacts/home.png
+          xcrun simctl terminate booted com.rez.vpn || true
+
+      - name: Record the connect animation and screenshot (connected)
+        run: |
+          xcrun simctl io booted recordVideo --codec h264 artifacts/connect.mp4 &
+          VID=$!
+          sleep 1
+          xcrun simctl launch booted com.rez.vpn -RezDemoState connected
+          sleep 25
+          xcrun simctl io booted screenshot artifacts/connected.png
+          kill -INT $VID
+          wait $VID 2>/dev/null || true
+          xcrun simctl terminate booted com.rez.vpn || true
+          ls -la artifacts
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-screenshots
+          path: ios/artifacts/*
+          if-no-files-found: warn
+
+      - name: Build unsigned app (generic iOS device, Release)
+        run: |
+          xcodebuild build \
+            -project RezVPN.xcodeproj \
+            -scheme RezVPN \
+            -configuration Release \
+            -destination generic/platform=iOS \
+            -derivedDataPath build-device \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+
+      - name: Package unsigned IPA
+        run: |
+          rm -rf Payload RezVPN-unsigned.ipa
+          mkdir -p Payload
+          cp -R build-device/Build/Products/Release-iphoneos/RezVPN.app Payload/RezVPN.app
+          zip -qry RezVPN-unsigned.ipa Payload
+          ls -la RezVPN-unsigned.ipa
+
+      - name: Upload unsigned IPA
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rez-vpn-ios-unsigned-ipa
+          path: ios/RezVPN-unsigned.ipa
+          if-no-files-found: warn
