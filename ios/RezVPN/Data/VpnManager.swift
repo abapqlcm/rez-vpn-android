@@ -187,8 +187,10 @@ final class VpnManager: ObservableObject {
             // Pinning by issuer CN is best effort:
             protocolConfiguration.serverCertificateIssuerCommonName = profile.caIssuerCN
             protocolConfiguration.useExtendedAuthentication = profile.usesUserPass
-            // EAP username/password (no client certificate) unless the type is cert based
-            protocolConfiguration.authenticationMethod = profile.usesUserPass ? .usernamePassword : .certificate
+            // EAP (username/password via useExtendedAuthentication) unless the
+            // profile uses a client certificate: IKEv2 only offers .none,
+            // .certificate and .sharedSecret (no .usernamePassword member).
+            protocolConfiguration.authenticationMethod = profile.usesUserPass ? .none : .certificate
             protocolConfiguration.disconnectOnSleep = false
             self.manager.protocolConfiguration = protocolConfiguration
             self.manager.isEnabled = true

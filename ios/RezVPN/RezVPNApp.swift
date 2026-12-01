@@ -31,7 +31,7 @@ struct RezVPNApp: App {
             RezApp()
                 .environmentObject(vpn)
                 .preferredColorScheme(.dark)
-                .onChange(of: scenePhase) {
+                .onChange(of: scenePhase) { _ in
                     // Lifecycle ON_START / ON_STOP (RezActivity): only measure
                     // latency while the UI is visible
                     VpnManager.shared.setUiVisible(scenePhase == .active)

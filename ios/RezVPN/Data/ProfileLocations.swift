@@ -80,7 +80,7 @@ enum ProfileLocations {
             let country = (loc["country"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             return ServerLocation(city: city, country: country, lat: lat, lon: lon)
         }
-        return Cities.find(city)
+        return Cities.find(city: city)
     }
 
     /// location stored with the profile itself (.sswan "location" or a city name)

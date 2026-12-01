@@ -363,7 +363,7 @@ enum SubscriptionLink {
             let c = s[i]
             if c == "&" {
                 // look for ';' within 10 characters
-                var found: (Range<String.Index>.Element, String)? = nil
+                var found: (String.Index, String)? = nil
                 var j = s.index(after: i)
                 var steps = 0
                 while j < s.endIndex && steps < 10 {

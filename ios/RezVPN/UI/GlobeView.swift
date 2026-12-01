@@ -155,13 +155,14 @@ struct GlobeLayer: View {
                     .id(lowPower)
             }
         }
-        // iOS 16: onChange(of:perform:) takes no value parameter
+        // iOS 16: onChange(of:perform:) takes no value parameter; a 1-arg
+        // closure selects it over the iOS 17-only onChange(of:initial:_:)
         .onAppear { pushInputs() }
-        .onChange(of: mode) { pushInputs() }
-        .onChange(of: serverLat) { pushInputs() }
-        .onChange(of: serverLon) { pushInputs() }
-        .onChange(of: slot) { pushInputs() }
-        .onChange(of: lowPower) { pushInputs() }
+        .onChange(of: mode) { _ in pushInputs() }
+        .onChange(of: serverLat) { _ in pushInputs() }
+        .onChange(of: serverLon) { _ in pushInputs() }
+        .onChange(of: slot) { _ in pushInputs() }
+        .onChange(of: lowPower) { _ in pushInputs() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             hostedView?.resumeRendering()
         }

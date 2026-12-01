@@ -106,7 +106,7 @@ struct HomeScreen: View {
                         if state.conn == .noProfile { onImport() } else { vpn.toggle() }
                     }
                     .onAppear { onGlobeSlot(frame) }
-                    .onChange(of: frame) { onGlobeSlot(frame) }
+                    .onChange(of: frame) { _ in onGlobeSlot(frame) }
             }
             .frame(maxHeight: .infinity)
             .accessibilityLabel(toggleLabel(state.conn))
@@ -126,9 +126,9 @@ struct HomeScreen: View {
             vpn.setUiVisible(false)
         }
         .background(SceneLevelReader { scene = sceneUiLevel($0) })
-        .onChange(of: state.conn) { updateLit(vpn.state.conn) }
+        .onChange(of: state.conn) { _ in updateLit(vpn.state.conn) }
         .onAppear { updateLit(state.conn) }
-        .onChange(of: connected) {
+        .onChange(of: connected) { _ in
             withAnimation(.easeInOut(duration: 0.8)) { trafficAmp = connected ? 1 : 0.35 }
         }
     }
@@ -198,7 +198,7 @@ private struct StatusChip: View {
             Text(texts.chip).rez(10.5, .regular, texts.chipColor)
         }
         .padding(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
-        .background(RezColors.chip, cornerRadius: 99)
+        .background(RezColors.chip, in: RoundedRectangle(cornerRadius: 99))
         .overlay(Capsule().stroke(RezColors.line, lineWidth: 1))
         .clipShape(Capsule())
     }
@@ -334,7 +334,7 @@ private struct RouteCard: View {
                         }
                         .padding(.horizontal, 8)
                         .frame(width: 92, height: 44)
-                        .background(RezColors.tealAlpha(0.08), cornerRadius: 12)
+                        .background(RezColors.tealAlpha(0.08), in: RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(RezColors.tealAlpha(0.55), lineWidth: 1))
                         .clipShape(RoundedRectangle(cornerRadius: 12))
 
@@ -435,14 +435,7 @@ private struct TrafficCard: View {
                     Spacer()
                     RezIcon(vector: RezVectors.Chevron, tint: RezColors.cyan, size: 14)
                 }
-                let totals: String
-                if connected && traffic.available {
-                    totals = "Received \(RezFormat.bytesText(traffic.rxBytes)) \u{2022} Sent \(RezFormat.bytesText(traffic.txBytes))"
-                } else if connected {
-                    totals = "Received \(RezFormat.NA) \u{2022} Sent \(RezFormat.NA)"
-                } else {
-                    totals = ""
-                }
+                let totals = trafficTotalText(connected, traffic)
                 Text(totals).rez(9.5, .regular, RezColors.muted).lineLimit(1)
                     .padding(EdgeInsets(top: 4, leading: 26, bottom: 0, trailing: 0))
                     .frame(height: 12, alignment: .leading)
@@ -454,9 +447,21 @@ private struct TrafficCard: View {
         .padding(.horizontal, 16)
         .frame(height: 108)
         .onTapGesture { onOpenActivity() }
-        .onChange(of: connected) {
+        .onChange(of: connected) { _ in
             withAnimation(.easeInOut(duration: 0.8)) { amp = connected ? 1 : 0.35 }
         }
         .onAppear { amp = connected ? 1 : 0.35 }
+    }
+
+    /// "Received x • Sent y" line under the graph (HomeScreen.kt); the
+    /// ViewBuilder cannot assign a `let` from branches, so it is a function
+    private func trafficTotalText(_ connected: Bool, _ traffic: TrafficSnapshot) -> String {
+        if connected && traffic.available {
+            return "Received \(RezFormat.bytesText(traffic.rxBytes)) \u{2022} Sent \(RezFormat.bytesText(traffic.txBytes))"
+        }
+        if connected {
+            return "Received \(RezFormat.NA) \u{2022} Sent \(RezFormat.NA)"
+        }
+        return ""
     }
 }

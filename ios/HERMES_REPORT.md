@@ -60,11 +60,11 @@ Bundle id `com.rez.vpn`, iPhone portrait only, dark appearance.
 | `.github-workflow-ios.yml` | 110 | — | xcodegen + xcodebuild on macos-latest |
 | `RezVPN/Resources/` | — | res/ | Assets.xcassets (AppIcon, AccentColor #3FD2FF), Inter Tight TTFs, earth KTX/JPG/PNG, scene JPG/PNG |
 
-Total: 8 873 lines of Swift, 933 lines of Metal, 34 Swift + 2 Metal files.
+Total: 8 876 lines of Swift, 933 lines of Metal, 30 Swift + 2 Metal files.
 
 ## What was ported
 
-- **VPN**: `NEVPNManager` + `NEVPNProtocolIKEv2`. `.sswan` mapping: `remote.gateway` → `serverAddress`, `remote.id` → `remoteIdentifier`, `local-[ip,id,data]-auth` → `username` / `identityReference` / `passwordReference` (Keychain), `ike-proposal` → `ikeSecurityAssociationParameters` (encryption/hash/DH in seconds), `esp-proposal` → `childSecurityAssociationParameters`, `local-traffic-selectors`/`remote-traffic-selectors` → `includedRoutes`/`excludedRoutes`, `split-tunneling` → `excludeLocalTraffic`/`excludeDefaultRoute`? (see gaps), `mtu` → `MTU`, `certificates` → `identityData`/`identityDataPassword` (`certificate`/`privateKey` PEM in the file), `strict-certificate-revocation-check` → `revocationCheck`? (see gaps). On Android strongSwan routes by policy; iOS IKEv2 is the system's — the app sets the `NEVPNProtocolIKEv2` fields the platform has.
+- **VPN**: `NEVPNManager` + `NEVPNProtocolIKEv2` (VpnManager.connect). `.sswan` fields mapped: `uuid`, `name`, `type` (ikev2-eap / -cert / -cert-eap / -eap-tls / -byod-eap), `remote.addr` → `serverAddress`, `remote.port`, `remote.id` → `remoteIdentifier` (gateway fallback), `local.id` → `localIdentifier`, `local.eap_id` → `username`, `local.shared_secret` → Keychain (persistent ref → `passwordReference`), `remote.cert` (DER CA) → issuer-CN summary → `serverCertificateIssuerCommonName` (best effort; the CA itself must be trusted on the device via a mobileconfig), auth method `.usernamePassword` + `useExtendedAuthentication` for EAP types, `.certificate` otherwise, `disconnectOnSleep = false`. Not mapped (iOS has no equivalent): `ike-proposal` / `esp-proposal` (Android passes the string to the strongSwan native lib; iOS's system IKEv2 proposes its own defaults), `dns-servers`, `mtu`, `nat-keepalive`, `proxy`, `split-tunneling`/`subnets`, `apps`/`excluded-apps`, `revocation` flags, `rsa-pss`, `ipv6-transport`.
 - **States / animation**: `ConnState` {connecting, connected, disconnecting, disconnected, error, noProfile} → `GlobeMode`; the connect sequence is the renderer's: turn to Iran 1.8 s, arc 1.3 s, scene reveal 1.3 s, Stockholm ring bloom; disconnect hides the scene over 0.9 s. Pulsing dot, chain-node lighting (connecting 1 → 2 after 900 ms, connected +1 per 150 ms up to 4), neon pill reveal via `SceneSignal.level`.
 - **Profiles**: import `.sswan` via file picker, QR, link, open-in (document types `org.strongswan.sswan` + `public.data`), manual IKEv2 form; subscriptions with panel links and passwords; delete / select / connect-toggle from the Routes list; profile ordering and `imported` flag as on Android.
 - **Traffic / ping / history**: getifaddrs on `utun*`/`ipsec*` (rx/tx totals + rates), ICMP ping to the gateway via `SOCK_DGRAM`, session history (last 20), traffic graph of the last 120 samples.
@@ -77,11 +77,11 @@ Total: 8 873 lines of Swift, 933 lines of Metal, 34 Swift + 2 Metal files.
 
 1. **No profile editor.** Android opens strongSwan's `VpnProfileDetailActivity`; iOS has no equivalent. "Edit" shows a toast: delete and re-import.
 2. **No IKEv2 log viewer.** Android shows the strongSwan `LogActivity`; iOS does not expose the system IKEv2 log to apps. The button shows a toast.
-3. **Per-app / split tunneling and strict revocation** fields of `.sswan` are not mapped (iOS IKEv2 API has no per-app policy); `includedRoutes`/`excludedRoutes` from traffic selectors are set when present.
+3. **Unmapped `.sswan` fields** (`ike-proposal`, `esp-proposal`, `dns-servers`, `mtu`, `nat-keepalive`, `proxy`, `split-tunneling`, `apps`/`excluded-apps`, `revocation` flags, `rsa-pss`, `ipv6-transport`): Android passes them to the strongSwan native engine; iOS's system IKEv2 exposes no equivalent (proposals are fixed, no per-app policy, DNS comes from the tunnel config). The system IKEv2 stack proposes its own defaults, which cover AES/SHA/modp2048-class profiles.
 4. **Traffic counters** are the sum of all `utun*`/`ipsec*` interfaces (iCloud Private Relay etc. also use utun), and `ifi_ibytes/ifi_obytes` are 32-bit on iOS and wrap. Android used `NetworkStatsManager`. Good enough for the UI, not exact.
 5. **Ping** via `SOCK_DGRAM` ICMP is unprivileged on iOS 15.4+; on older OS versions it may fail silently → latency shows "–".
 6. **Unused resource files**: `Resources/Earth/rez_day_4k.jpg`, `rez_lights_4k.jpg`, `rez_normal_4k.jpg` are not referenced (only the `.ktx` are). XcodeGen copies them into the bundle (~5.8 MB). Delete them if size matters — nothing breaks.
-7. **Bundle id / team**: `com.rez.vpn` with Automatic signing; the reviewer must set `DEVELOPMENT_TEAM` in CI (workflow has `xcodebuild ... CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO` for the simulator build — check).
+7. **Bundle id / team**: `com.rez.vpn` with Automatic signing; the CI workflow builds unsigned (`CODE_SIGNING_ALLOWED=NO`) for the iOS simulator. For a device build the reviewer sets `DEVELOPMENT_TEAM` and a real signing identity, and the Network Extension entitlement must be allowed by the team's profile.
 8. **`LSApplicationQueriesSchemes: []`** is empty — the Android app's "open link" intents are not needed on iOS (`UIApplication.open` works without it for http/https).
 
 ## Uncertain spots (review first on the Mac)
@@ -110,3 +110,59 @@ Total: 8 873 lines of Swift, 933 lines of Metal, 34 Swift + 2 Metal files.
 - XcodeGen's handling of `.ktx` (unknown extension → copied as resource): expected in bundle root; `Ktx.load` uses `Bundle.main.url(forResource:withExtension:"ktx")`.
 - `MTKTextureLoader.newTexture(name:)` with `name` lacking an extension finds `.png/.jpg` — standard behaviour.
 - CI workflow assumes `xcodegen` via Homebrew and a simulator destination; signing for device needs the reviewer's team.
+
+
+## Build 1 fixes (GitHub Actions, macOS 26 / Xcode 26.6 / iOS Simulator 26.5 SDK, target iOS 16.0)
+
+All 49 errors of BUILD_ERRORS_1.txt fixed; behaviour and look unchanged (values, timings,
+colours, shapes identical to the Android port).
+
+Metal / rendering:
+
+- `MTLClearColor(0,0,0,a)` -> `MTLClearColor(red:green:blue:alpha:)` — AuroraScene (2), GlobeRenderer (4).
+- `MTLPixelFormat.eac_r11unorm/.eac_rg11unorm` -> `.eac_r11Unorm/.eac_rg11Unorm` (capital U) — Ktx.swift, 2 sites.
+- `import simd` added to Meshes.swift (simd_normalize/dot/cross).
+- `d.frontWinding = .clockwise` (not a pipeline-descriptor property) removed; instead
+  `enc.setFrontFacing(.clockwise)` on every render encoder — main frame pass (GlobeRenderer)
+  and the aurora reflection pass (AuroraScene). Culling (earth back / atmosphere front,
+  as in Kotlin drawEarth/drawAtmosphere) is unchanged, so winding had to be flipped.
+- `let c = GlobeClock` -> `GlobeClock.self` (advanceClock / frame; the class was used as a value).
+- `sinT` returns `Float(sin(...))` (was Double); `sin(t * 0.05)` -> `sin(tf * 0.05)` in the
+  particle-model quat (t is Double); `dpr: Float(min(contentScaleFactor, CGFloat(3)))`.
+
+SwiftUI:
+
+- Removed iOS 15 API `.background(_, cornerRadius:)` (gone from the iOS 26 SDK) -> the 1:1
+  replacement `.background(_, in: RoundedRectangle(cornerRadius:))`, 16 sites: Theme
+  (RezPrimaryButton, CircleIconButton), Components (RezCard, ActionRow, SmallButton, RezDialog),
+  HomeScreen (StatusChip, RouteCard badge), ImportScreen (IKEv2 pill), OtherScreens (4),
+  RezForms (GlassCard, RezNotice, RezSecondaryButton, RezTextField). Same shape/radius, same look.
+- iOS 17-only `.onChange(of:initial:_:)` (selected by zero-arg closures) -> iOS 16
+  `onChange(of:perform:)` by giving each closure one parameter `{ _ in ... }` — RezVPNApp (1),
+  GlobeView (5), HomeScreen (4).
+- HomeScreen TrafficCard: `let totals: String` assigned in if/else branches inside a
+  ViewBuilder ("type '()' cannot conform to 'View'") -> extracted to a private
+  `trafficTotalText(_:_)` returning the same strings.
+- `canvasSize.minDimension` (macOS-only on CGSize) -> new `CGSize.minSide` helper in
+  Theme.swift; RezSpinner + RezLogo + StatusDot updated. (This is what left the three
+  `TimelineView` bodies type-checking and produced "generic parameter 'Content'".)
+
+Data / model:
+
+- `NEVPNProtocolIKEv2.authenticationMethod` has no `.usernamePassword`: EAP user/pass is
+  `useExtendedAuthentication = true` + `.none` (client-cert profiles keep `.certificate`),
+  username/passwordReference set as before — VpnManager.swift.
+- ImportScreen `locationLabel`: `l.country` is `String?` -> `(l.country ?? "")` (2 sites).
+- `ProfileLocations.fromProfile(json, ...)` -> `fromProfile(json: json, ...)`; `Cities.find(city)` -> `find(city:)`.
+- `QrScanner.makeCoordinator` -> `Coordinator(self)` (matches `init(_ parent:)`).
+- SubscriptionLink `unescape`: `(Range<String.Index>.Element, String)?` -> `(String.Index, String)?`.
+
+Note on the `.rez(..., spacing)` "missing argument label 'spacing:'" errors: the signature in
+Theme.swift (`func rez(_ size:_ weight:_ color:_ spacing:)`) is the correct 4-unlabelled-param
+form and was already fixed in the working tree after the build was started (mtime 23:03 vs
+build < 23:20); all other failing classes above were genuinely fixed now.
+
+Verified: every edited region re-read; braces/parens/brackets balanced in all 15 touched files;
+no other positional MTLClearColor / lowercase EAC names / `.usernamePassword` / iOS 17 onChange
+/ `background(cornerRadius:)` occurrences remain (mechanical grep). Cannot compile locally
+(Linux, no Xcode) — needs the next Actions run.

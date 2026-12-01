@@ -77,8 +77,8 @@ enum Ktx {
         case glCompressedRGB8ETC2: format = .etc2_rgb8
         case glCompressedRGBA8ETC2EAC: format = .eac_rgba8
         case glCompressedRGB8ETC2PunchThrough: format = .etc2_rgb8a1
-        case glCompressedR11EAC: format = .eac_r11unorm
-        case glCompressedRG11EAC: format = .eac_rg11unorm
+        case glCompressedR11EAC: format = .eac_r11Unorm
+        case glCompressedRG11EAC: format = .eac_rg11Unorm
         default: throw KtxError.unsupportedFormat(internalFormat)
         }
 
@@ -105,7 +105,7 @@ enum Ktx {
     private static func bytesPerRow(format: MTLPixelFormat, width: Int) -> Int {
         let blocks = max(1, (width + 3) / 4)
         switch format {
-        case .etc2_rgb8, .etc2_rgb8a1, .eac_r11unorm, .eac_rg11unorm: return blocks * 8
+        case .etc2_rgb8, .etc2_rgb8a1, .eac_r11Unorm, .eac_rg11Unorm: return blocks * 8
         case .eac_rgba8: return blocks * 16
         default: return blocks * 8
         }

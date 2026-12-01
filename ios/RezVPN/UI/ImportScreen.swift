@@ -109,7 +109,7 @@ struct ImportScreen: View {
                             Text("IKEv2")
                                 .rez(11, .semibold, RezColors.teal, 0.06)
                                 .padding(EdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 10))
-                                .background(RezColors.tealAlpha(0x1F), cornerRadius: 10)
+                                .background(RezColors.tealAlpha(0x1F), in: RoundedRectangle(cornerRadius: 10))
                                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(RezColors.tealAlpha(0x55), lineWidth: 1))
                         }
                         Spacer().frame(height: 10)
@@ -190,8 +190,8 @@ struct ImportScreen: View {
 
     private var locationLabel: String? {
         guard let l = location else { return nil }
-        if l.countryOnly || l.country.isEmpty || l.country == l.city { return l.city }
-        return "\(l.city), \(l.country)"
+        if l.countryOnly || (l.country ?? "").isEmpty || l.country == l.city { return l.city }
+        return "\(l.city), \(l.country ?? "")"
     }
 
     // MARK: load
@@ -264,7 +264,7 @@ struct ImportScreen: View {
     /// location from the profile, otherwise GeoIP of the server
     private func locate() {
         guard let server = server.isEmpty ? nil : server, let json = json else { return }
-        if let own = ProfileLocations.fromProfile(json, name: name, gateway: server) {
+        if let own = ProfileLocations.fromProfile(json: json, name: name, gateway: server) {
             location = own
             return
         }
@@ -448,7 +448,7 @@ struct QrScanner: UIViewControllerRepresentable {
 
     func updateUIViewController(_ uiViewController: QrScannerController, context: Context) {}
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     final class Coordinator: NSObject {
         var parent: QrScanner

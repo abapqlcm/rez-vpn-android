@@ -92,7 +92,7 @@ struct RezCard<Content: View>: View {
     var body: some View {
         content()
             .neonGlow(neon, radius: radius)
-            .background(RezColors.card, cornerRadius: radius)
+            .background(RezColors.card, in: RoundedRectangle(cornerRadius: radius))
             .overlay(
                 RoundedRectangle(cornerRadius: radius)
                     .stroke(RezColors.line, lineWidth: 1)
@@ -253,7 +253,7 @@ struct ActionRow<Trailing: View>: View {
                 trailing()
             }
             .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
-            .background(RezColors.card2, cornerRadius: 14)
+            .background(RezColors.card2, in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(RezColors.line, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 14))
         }
@@ -294,7 +294,7 @@ struct SmallButton: View {
                 Text(text).rez(12, .medium, color.opacity(enabled ? 1 : 0.35))
             }
             .padding(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
-            .background(primary && enabled ? color.opacity(0.10) : Color.clear, cornerRadius: 10)
+            .background(primary && enabled ? color.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(color.opacity(enabled ? 0.5 : 0.15), lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 10))
         }
@@ -333,7 +333,7 @@ struct RezDialog<Content: View>: View {
             .padding(20)
             .background(
                 LinearGradient(colors: [RezColors.dialogTop, RezColors.dialogBottom], startPoint: .top, endPoint: .bottom),
-                cornerRadius: 24
+                in: RoundedRectangle(cornerRadius: 24)
             )
             .overlay(RoundedRectangle(cornerRadius: 24).stroke(RezColors.lineStrong, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 24))
@@ -355,7 +355,7 @@ struct RezLogo: View {
                 // 0.55 -> 0.85 -> 0.55 over 3.2 s
                 let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3.2) / 1.6
                 let glow = 0.55 + 0.30 * (1 - abs(t - 1))
-                let s = canvasSize.minDimension / 24
+                let s = canvasSize.minSide / 24
                 let ox = (canvasSize.width - 24 * s) / 2
                 let oy = (canvasSize.height - 24 * s) / 2
                 let gStart = CGPoint(x: ox + 4 * s, y: oy + 2 * s)
@@ -401,7 +401,7 @@ struct StatusDot: View {
             let a: Double = pulsing ? 0.55 + 0.45 * (1 - abs(t - 1)) : 1
             Canvas { ctx, canvasSize in
                 let c = CGPoint(x: canvasSize.width / 2, y: canvasSize.height / 2)
-                let r = canvasSize.minDimension
+                let r = canvasSize.minSide
                 ctx.fill(
                     Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)),
                     with: .radialGradient(Gradient(colors: [color.opacity(0.6 * a), .clear]),

@@ -266,7 +266,7 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
         guard !failed else {
             if let cb = commandQueue?.makeCommandBuffer(), let d = view.currentDrawable,
                let rp = view.currentRenderPassDescriptor {
-                rp.colorAttachments[0].clearColor = MTLClearColor(0, 0, 0, 0)
+                rp.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
                 if let enc = cb.makeRenderCommandEncoder(descriptor: rp) { enc.endEncoding() }
                 cb.present(d)
                 cb.commit()
@@ -304,7 +304,7 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
         view.device = dev
         view.colorPixelFormat = .bgra8Unorm
         view.depthStencilPixelFormat = .depth32Float
-        view.clearColor = MTLClearColor(0, 0, 0, 0)
+        view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         view.clearStencil = 0
         commandQueue = dev.makeCommandQueue()
         library = try dev.makeDefaultLibrary()
@@ -327,8 +327,8 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
             if depth { d.depthAttachmentPixelFormat = .depth32Float }
             d.rasterSampleCount = 1
             // the projection is the GL one (NDC y up, Metal's framebuffer y is
-            // down), so a GL counter-clockwise triangle is clockwise here
-            d.frontWinding = .clockwise
+            // down), so a GL counter-clockwise triangle is clockwise here;
+            // winding is set per encoder (setFrontFacing) when drawing
             let a = d.colorAttachments[0]!
             a.isBlendingEnabled = blend != .none
             switch blend {
@@ -485,7 +485,7 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
     // MARK: - per frame
 
     private func advanceClock() -> Float {
-        let c = GlobeClock
+        let c = GlobeClock.self
         let now = DispatchTime.now().uptimeNanoseconds
         var dt: Float = c.lastFrameNanos == 0 ? 1.0 / 60 : Float(now - c.lastFrameNanos) / 1e9
         c.lastFrameNanos = now
@@ -501,7 +501,7 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
     }
 
     private func sinT(_ t: Double, _ period: Float) -> Float {
-        sin((t.truncatingRemainder(dividingBy: Double(period))) / Double(period) * Double.pi * 2)
+        Float(sin((t.truncatingRemainder(dividingBy: Double(period))) / Double(period) * Double.pi * 2))
     }
 
     private func pulse(_ t: Double) -> Float { 0.5 + 0.5 * sinT(t, config.connectingPulseSec) }
@@ -522,7 +522,7 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
         guard let commandBuffer = commandQueue.makeCommandBuffer(),
               let drawable = mtkView.currentDrawable,
               let rp = mtkView.currentRenderPassDescriptor else { return }
-        let c = GlobeClock
+        let c = GlobeClock.self
         let dt = advanceClock()
         let t = c.t
         let tf = Float(t)
@@ -629,13 +629,15 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
         let sceneOn = scene != nil && scene!.visible
 
         /* ================= draw ================= */
-        rp.colorAttachments[0].clearColor = MTLClearColor(0, 0, 0, 0)
+        rp.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         rp.colorAttachments[0].loadAction = .clear
         if let da = rp.depthAttachment {
             da.loadAction = .clear
             da.clearDepth = 1
         }
         guard let enc = commandBuffer.makeRenderCommandEncoder(descriptor: rp) else { return }
+        // GL front faces are CCW; the flipped projection makes them CW here
+        enc.setFrontFacing(.clockwise)
         enc.setDepthStencilState(depthWrite)
         enc.setCullMode(.none)
         if !underBackground {
@@ -654,10 +656,10 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
 
         /* ambient particles */
         if let pm = particleMesh, (mask & Layers.particles) != 0 {
-            particleModel = GlMath.matFromQuat(simd_quatf(angle: sin(t * 0.05) * 0.02, axis: SIMD3(1, 0, 0)))
+            particleModel = GlMath.matFromQuat(simd_quatf(angle: sin(tf * 0.05) * 0.02, axis: SIMD3(1, 0, 0)))
                 * GlMath.matFromQuat(simd_quatf(angle: tf * 0.006, axis: SIMD3(0, 1, 0)))
             let mvp = viewProj * particleModel
-            var u = ParticleUniforms(mvp: mvp, dpr: min(mtkView.contentScaleFactor, 3), a: bl(pD.particleAlpha, pC.particleAlpha, pX.particleAlpha))
+            var u = ParticleUniforms(mvp: mvp, dpr: Float(min(mtkView.contentScaleFactor, CGFloat(3))), a: bl(pD.particleAlpha, pC.particleAlpha, pX.particleAlpha))
             enc.setRenderPipelineState(pParticle)
             enc.setVertexBuffer(pm.vertexBuffer, offset: 0, index: 0)
             enc.setVertexBytes(&u, length: MemoryLayout<ParticleUniforms>.stride, index: 1)

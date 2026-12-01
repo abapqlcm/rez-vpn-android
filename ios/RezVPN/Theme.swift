@@ -96,7 +96,7 @@ struct RezText: ViewModifier {
 
 extension View {
     /// Port of Android `rezText(size, weight, color, spacing)`.
-    func rez(_ size: CGFloat, _ weight: Font.Weight = .regular, _ color: Color = RezColors.ink, spacing: CGFloat = 0) -> some View {
+    func rez(_ size: CGFloat, _ weight: Font.Weight = .regular, _ color: Color = RezColors.ink, _ spacing: CGFloat = 0) -> some View {
         modifier(RezText(size: size, weight: weight, color: color, spacing: spacing))
     }
 }
@@ -416,7 +416,7 @@ struct RezPrimaryButton: View {
             .background(
                 LinearGradient(colors: enabled ? [RezColors.buttonA, RezColors.buttonB] : [RezColors.buttonAAlpha(0x33), RezColors.buttonBAlpha(0x33)],
                                startPoint: .leading, endPoint: .trailing),
-                cornerRadius: 16
+                in: RoundedRectangle(cornerRadius: 16)
             )
             .clipShape(RoundedRectangle(cornerRadius: 16))
         }
@@ -431,6 +431,11 @@ extension RezColors {
     static func buttonBAlpha(_ a: Int) -> Color { buttonB.opacity(CGFloat(a) / 255) }
 }
 
+extension CGSize {
+    /// min(w, h) of a Canvas size (Compose's Size.minDimension)
+    var minSide: CGFloat { min(width, height) }
+}
+
 /// 40 pt circular icon button (header gear, close buttons)
 struct CircleIconButton: View {
     let vector: RezVector
@@ -441,7 +446,7 @@ struct CircleIconButton: View {
         Button(action: onClick) {
             RezIcon(vector: vector, tint: tint, size: 18)
                 .frame(width: 40, height: 40)
-                .background(RezColors.circleButton, cornerRadius: 20)
+                .background(RezColors.circleButton, in: RoundedRectangle(cornerRadius: 20))
                 .overlay(Circle().stroke(RezColors.line, lineWidth: 1))
                 .clipShape(Circle())
         }

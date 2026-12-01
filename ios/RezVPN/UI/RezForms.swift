@@ -36,7 +36,7 @@ struct GlassCard<Content: View>: View {
             .background(
                 LinearGradient(colors: [RezColors.argb(0xB3, 0x0C, 0x21, 0x40), RezColors.argb(0x99, 0x07, 0x15, 0x28)],
                                startPoint: .top, endPoint: .bottom),
-                cornerRadius: radius
+                in: RoundedRectangle(cornerRadius: radius)
             )
             .overlay(RoundedRectangle(cornerRadius: radius).stroke(borderColor, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: radius))
@@ -97,7 +97,7 @@ struct RezNotice: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(c.opacity(0.10), cornerRadius: 14)
+        .background(c.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(c.opacity(0.35), lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 14))
     }
@@ -112,7 +112,7 @@ struct RezSpinner: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
             let angle = (context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.0)) * 360
             Canvas { ctx, canvasSize in
-                let r = canvasSize.minDimension
+                let r = canvasSize.minSide
                 ctx.rotate(by: .degrees(angle))
                 let path = Path(arcCenter: CGPoint(x: r / 2, y: r / 2), radius: r * 0.45,
                                 startAngle: .degrees(0), endAngle: .degrees(300), clockwise: false)
@@ -144,7 +144,7 @@ struct RezSecondaryButton: View {
                 Text(text).rez(14, .medium, fg).lineLimit(1)
             }
             .frame(maxWidth: .infinity, minHeight: 48)
-            .background(RezColors.argb(0x14, 0x00, 0xD9, 0xFF), cornerRadius: 16)
+            .background(RezColors.argb(0x14, 0x00, 0xD9, 0xFF), in: RoundedRectangle(cornerRadius: 16))
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(RezColors.cyanAlpha(enabled ? 0.45 : 0.15), lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 16))
         }
@@ -208,7 +208,7 @@ struct RezTextField: View {
             }
             .padding(EdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 6))
             .frame(height: 52)
-            .background((locked ? RezColors.argb(0x33, 0x06, 0x14, 0x26) : RezColors.argb(0x80, 0x06, 0x14, 0x26)), cornerRadius: 14)
+            .background((locked ? RezColors.argb(0x33, 0x06, 0x14, 0x26) : RezColors.argb(0x80, 0x06, 0x14, 0x26)), in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(borderColor, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 14))
             let below = error ?? helper

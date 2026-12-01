@@ -9,6 +9,7 @@
 
 import Foundation
 import Metal
+import simd
 
 /// A static mesh in GPU buffers.  Built once, never touched per frame.
 /// Vertex layout matches the Kotlin Mesh: position(3) normal(3) uv(2), or

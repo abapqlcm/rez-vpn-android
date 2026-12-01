@@ -203,7 +203,7 @@ struct RoutesScreen: View {
                         .rez(12.5, .medium, RezColors.ink)
                         .multilineTextAlignment(.center)
                         .padding(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
-                        .background(RezColors.surface3, cornerRadius: 12)
+                        .background(RezColors.surface3, in: RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(RezColors.line, lineWidth: 1))
                         .padding(.bottom, 24)
                 }
@@ -261,7 +261,7 @@ private struct SubscriptionHeader: View {
             .padding(.top, 10)
         }
         .padding(14)
-        .background(RezColors.card2, cornerRadius: 16)
+        .background(RezColors.card2, in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(RezColors.cyanAlpha(0.35), lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 16))
     }
@@ -309,7 +309,7 @@ private struct ProfileRow: View {
             .padding(.top, 10)
         }
         .padding(14)
-        .background(selected ? RezColors.tealAlpha(0.08) : RezColors.card, cornerRadius: 16)
+        .background(selected ? RezColors.tealAlpha(0.08) : RezColors.card, in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(border, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .onTapGesture { RoutesScreenBridge.select(uuid: p.uuid) }
@@ -425,7 +425,7 @@ private struct SessionRow: View {
             }
         }
         .padding(EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 14))
-        .background(RezColors.card, cornerRadius: 14)
+        .background(RezColors.card, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(RezColors.line, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 14))
     }

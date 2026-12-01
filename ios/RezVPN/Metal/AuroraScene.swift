@@ -10,6 +10,7 @@
 import Foundation
 import Metal
 import MetalKit
+import CoreGraphics
 import ImageIO
 import simd
 
@@ -57,7 +58,7 @@ final class Fbo {
         p.colorAttachments[0].texture = tex
         p.colorAttachments[0].loadAction = .clear
         p.colorAttachments[0].storeAction = .store
-        p.colorAttachments[0].clearColor = MTLClearColor(0, 0, 0, 1)
+        p.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
         if let d = depth {
             p.depthAttachment.texture = d
             p.depthAttachment.loadAction = .clear
@@ -367,8 +368,10 @@ final class AuroraScene {
                          atmoDraw: (MTLRenderCommandEncoder) -> Void, ringsDraw: (MTLRenderCommandEncoder) -> Void) {
         guard let f = refl else { return }
         f.pass.colorAttachments[0].loadAction = .clear
-        f.pass.colorAttachments[0].clearColor = MTLClearColor(0, 0, 0, 1)
+        f.pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
         if let enc = commandBuffer.makeRenderCommandEncoder(descriptor: f.pass) {
+            // same GL -> Metal winding flip as the main renderer
+            enc.setFrontFacing(.clockwise)
             // target rows: row 0 = bottom of the screen; demo y grows downwards
             let pxPerUnit = Float(f.height) / hs
             let yTop = yw - Self.reflBandUp
@@ -438,8 +441,8 @@ final class AuroraScene {
             encoder.setVertexBuffer(quadBuffer, offset: 0, index: 0)
             encoder.setVertexBytes(&lu, length: MemoryLayout<LakeUniforms>.stride, index: 1)
             encoder.setFragmentBytes(&lu, length: MemoryLayout<LakeUniforms>.stride, index: 1)
-            if let r = reflValid ? refl : nil, let tex = r.texture {
-                encoder.setFragmentTexture(tex, index: 0)
+            if reflValid, let r = refl?.texture {
+                encoder.setFragmentTexture(r, index: 0)
             } else if let m = texMoon {
                 encoder.setFragmentTexture(m, index: 0)
             }
@@ -534,7 +537,7 @@ final class AuroraScene {
             let a = UInt16(i), b = UInt16(seg + 1 + i), c = UInt16(seg + 2 + i), d = UInt16(i + 1)
             idx.append(contentsOf: [a, b, d, b, c, d])
         }
-        let vb = device.makeBuffer(bytes: verts, length: verts.count * MemoryLayout<PU>.stride, options: [])
+        let vb = device.makeBuffer(bytes: verts, length: verts.count * MemoryLayout<PU>.stride, options: [])!
         let ib = device.makeBuffer(bytes: idx, length: idx.count * MemoryLayout<UInt16>.stride, options: [])
         return Mesh(vertexBuffer: vb, indexBuffer: ib, vertexCount: verts.count, indexCount: idx.count)
     }
