@@ -370,6 +370,8 @@ fun SettingsScreen(lowPower: Boolean, onLowPower: (Boolean) -> Unit) {
         onDispose { lifecycle.removeObserver(obs) }
     }
     val update = latest?.takeIf { org.strongswan.android.rez.update.Updates.isNewer(it.version) }
+    var checking by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
         item { ScreenTitle("Settings") }
         item {
@@ -390,8 +392,30 @@ fun SettingsScreen(lowPower: Boolean, onLowPower: (Boolean) -> Unit) {
         }
         item {
             SettingsGroup("App") {
-                SettingsRow(RezIcons.Refresh, "Check update", if (update != null) "Version ${update.version} is available" else "Look for a new version", {
-                    context.startActivity(Intent(context, org.strongswan.android.rez.update.UpdateActivity::class.java))
+                SettingsRow(RezIcons.Refresh, "Check update", when {
+                    checking -> "Checking\u2026"
+                    update != null -> "Version ${update.version} is available"
+                    else -> "Look for a new version"
+                }, {
+                    /* 1.4.1 fix: only open the update screen when there is a newer version */
+                    if (!checking) {
+                        checking = true
+                        scope.launch {
+                            try {
+                                val info = org.strongswan.android.rez.update.Updates.fetchLatest()
+                                if (org.strongswan.android.rez.update.Updates.isNewer(info.version)) {
+                                    context.startActivity(Intent(context, org.strongswan.android.rez.update.UpdateActivity::class.java))
+                                } else {
+                                    RezSnack.show("You're up to date \u2022 REZ VPN ${org.strongswan.android.rez.update.Updates.current}")
+                                }
+                            } catch (e: Throwable) {
+                                if (e is kotlinx.coroutines.CancellationException) throw e
+                                RezSnack.show(e.message?.takeIf { it.isNotBlank() } ?: "Couldn't check for updates", error = true)
+                            } finally {
+                                checking = false
+                            }
+                        }
+                    }
                 }) {
                     if (update != null) {
                         Box(

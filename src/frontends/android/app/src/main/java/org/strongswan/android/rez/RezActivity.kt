@@ -8,6 +8,8 @@
  */
 package org.strongswan.android.rez
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -276,6 +278,18 @@ fun RezApp() {
             active = tab == Tab.HOME.ordinal,
             lowPower = lowPower || systemLow
         )
+
+        /* 1.4.1 fix: one opaque backdrop over the globe for Routes and Settings.
+           It stays solid while those two tabs cross-fade, so the paused globe
+           never ghosts through a half transparent screen. */
+        val backdrop by animateFloatAsState(
+            targetValue = if (tab == Tab.HOME.ordinal) 0f else 1f,
+            animationSpec = tween(if (tab == Tab.HOME.ordinal) 220 else 200, easing = FastOutSlowInEasing),
+            label = "backdrop"
+        )
+        if (backdrop > 0f) {
+            RezScreenBackground(Modifier.graphicsLayer { alpha = backdrop }) {}
+        }
 
         /* edge to edge (1.4.1): every tab paints its own background behind the
            status bar; only Home lets the globe show through */
