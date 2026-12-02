@@ -195,7 +195,6 @@ final class VpnManager: ObservableObject {
             self.manager.protocolConfiguration = protocolConfiguration
             self.manager.isEnabled = true
             self.manager.saveToPreferences { saveError in
-                guard let self = self else { return }
                 if let saveError = saveError {
                     self.pendingConnectUuid = nil
                     self.state.errorText = "VPN configuration could not be saved: \(saveError.localizedDescription)"

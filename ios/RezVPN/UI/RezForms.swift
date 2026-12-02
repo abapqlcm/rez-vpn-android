@@ -113,9 +113,12 @@ struct RezSpinner: View {
             let angle = (context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.0)) * 360
             Canvas { ctx, canvasSize in
                 let r = canvasSize.minSide
+                ctx.translateBy(x: r / 2, y: r / 2)
                 ctx.rotate(by: .degrees(angle))
-                let path = Path(arcCenter: CGPoint(x: r / 2, y: r / 2), radius: r * 0.45,
-                                startAngle: .degrees(0), endAngle: .degrees(300), clockwise: false)
+                ctx.translateBy(x: -r / 2, y: -r / 2)
+                var path = Path()
+                path.addArc(center: CGPoint(x: r / 2, y: r / 2), radius: r * 0.45,
+                            startAngle: .degrees(0), endAngle: .degrees(300), clockwise: false)
                 ctx.stroke(path, with: .angularGradient(
                     Gradient(colors: [.clear, RezColors.cyan]),
                     center: CGPoint(x: r / 2, y: r / 2), startAngle: .zero, endAngle: .degrees(360)
