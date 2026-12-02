@@ -85,8 +85,6 @@ static inline float starL(float2 p, float cell, float thr, float sz, float t, fl
     return b * tws * exp(-dot(d, d) / (r * r));
 }
 
-#define REZ_DEBUG_QUADS true
-
 // MARK: - shared mapping of a fragment to demo units
 
 struct MapUniforms {
@@ -281,7 +279,6 @@ struct MtnUniforms {
 fragment float4 mountainsFragment(RectVaryings in [[stage_in]],
                                   constant MtnUniforms &u [[buffer(1)]],
                                   texture2d<float> mtnTex [[texture(0)]]) {
-    if (REZ_DEBUG_QUADS) { float2 dp = demoP(in.position.xy, u.rect.map); return float4(fract(dp.x / 100.0), fract(dp.y / 100.0), u.rect.map.map.x, 1.0); }
     constexpr sampler sClamp(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
     float2 p = demoP(in.position.xy, u.rect.map);
     float mw = 418.0, mh = mw * 434.0 / 1024.0;
@@ -338,7 +335,6 @@ struct LakeUniforms {
 fragment float4 lakeFragment(RectVaryings in [[stage_in]],
                              constant LakeUniforms &u [[buffer(1)]],
                              texture2d<float> reflTex [[texture(0)]]) {
-    if (REZ_DEBUG_QUADS) return float4(u.yw / 1000.0, u.lake, u.rect.map.map.x, 1.0);
     constexpr sampler sClamp(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
     float2 p = demoP(in.position.xy, u.rect.map);
     float t = u.rect.map.t;

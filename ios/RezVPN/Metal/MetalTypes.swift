@@ -38,6 +38,10 @@ struct RectUniforms {
     var map: MapUniforms
     var rect: SIMD4<Float>
     var mapV: SIMD2<Float>
+    /// MSL sizeof(RectUniforms) is 64 (rounded to its 16 byte alignment) while
+    /// Swift places the next field right after the 56 used bytes: pad so the
+    /// structs that embed it (Mtn/Flare/Lake) line up with the shaders
+    var _pad: SIMD2<Float> = .zero
 }
 
 /// SceneShaders.metal: MtnUniforms { RectUniforms rect; float land; float yw; }
