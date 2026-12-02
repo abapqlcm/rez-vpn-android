@@ -64,7 +64,6 @@ import kotlinx.coroutines.delay
 import org.strongswan.android.BuildConfig
 import org.strongswan.android.data.VpnProfileDataSource
 import org.strongswan.android.rez.ImportActions
-import org.strongswan.android.rez.RezLicensesActivity
 import org.strongswan.android.rez.data.ConnState
 import org.strongswan.android.rez.data.ProfileInfo
 import org.strongswan.android.rez.data.SessionRecord
@@ -427,7 +426,7 @@ fun ActivityScreen(state: VpnUiState) {
         items(sessions) { s -> SessionRow(s) }
         item { SectionLabel("Diagnostics") }
         item {
-            ActionRow(RezIcons.Log, "strongSwan log", "Detailed IKEv2 log of the VPN service", {
+            ActionRow(RezIcons.Log, "VPN log", "Detailed IKEv2 log of the VPN service", {
                 context.startActivity(Intent(context, LogActivity::class.java))
             })
         }
@@ -489,12 +488,12 @@ fun SettingsScreen(lowPower: Boolean, onLowPower: (Boolean) -> Unit) {
             })
         }
         item {
-            ActionRow(RezIcons.ListIcon, "Profile manager", "The full strongSwan profile list", {
+            ActionRow(RezIcons.ListIcon, "Profile manager", "All saved VPN profiles", {
                 context.startActivity(Intent(context, MainActivity::class.java))
             })
         }
         item {
-            ActionRow(RezIcons.Log, "Log", "strongSwan service log", {
+            ActionRow(RezIcons.Log, "Log", "VPN service log", {
                 context.startActivity(Intent(context, LogActivity::class.java))
             })
         }
@@ -511,13 +510,8 @@ fun SettingsScreen(lowPower: Boolean, onLowPower: (Boolean) -> Unit) {
         }
         item { SectionLabel("About") }
         item {
-            ActionRow(RezIcons.Info, "Open source licenses", "strongSwan (GPLv2), imagery credits, fonts and libraries", {
-                context.startActivity(Intent(context, RezLicensesActivity::class.java))
-            })
-        }
-        item {
             BasicText(
-                "REZ VPN ${BuildConfig.VERSION_NAME} \u2022 based on strongSwan \u2022 IKEv2",
+                "REZ VPN ${BuildConfig.VERSION_NAME} \u2022 IKEv2",
                 style = rezText(11f, color = RezColors.Muted),
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
             )

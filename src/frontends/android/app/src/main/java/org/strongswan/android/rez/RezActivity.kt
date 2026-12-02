@@ -197,7 +197,7 @@ fun RezApp() {
                 showImport = false
                 qrLauncher.launch(
                     ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                        .setPrompt("Scan a REZ VPN / strongSwan profile QR code").setBeepEnabled(false)
+                        .setPrompt("Scan a REZ VPN profile QR code").setBeepEnabled(false)
                         .setOrientationLocked(false)
                 )
             },
