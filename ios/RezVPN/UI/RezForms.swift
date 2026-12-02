@@ -110,18 +110,18 @@ struct RezSpinner: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
-            let angle = (context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.0)) * 360
-            Canvas { ctx, canvasSize in
-                let r = canvasSize.minSide
+            let angle: Double = (context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.0)) * 360
+            Canvas { (ctx: inout GraphicsContext, canvasSize: CGSize) in
+                let r: CGFloat = canvasSize.minSide
                 ctx.translateBy(x: r / 2, y: r / 2)
                 ctx.rotate(by: .degrees(angle))
                 ctx.translateBy(x: -r / 2, y: -r / 2)
                 var path = Path()
                 path.addArc(center: CGPoint(x: r / 2, y: r / 2), radius: r * 0.45,
                             startAngle: .degrees(0), endAngle: .degrees(300), clockwise: false)
-                ctx.stroke(path, with: .angularGradient(
-                    Gradient(colors: [.clear, RezColors.cyan]),
-                    center: CGPoint(x: r / 2, y: r / 2), startAngle: .zero, endAngle: .degrees(360)
+                ctx.stroke(path, with: GraphicsContext.Shading.conicGradient(
+                    Gradient(colors: [Color.clear, RezColors.cyan]),
+                    center: CGPoint(x: r / 2, y: r / 2), angle: Angle.zero
                 ), style: StrokeStyle(lineWidth: r * 0.1, lineCap: .round))
             }
             .frame(width: size, height: size)
