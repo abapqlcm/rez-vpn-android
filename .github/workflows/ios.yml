@@ -67,13 +67,14 @@ jobs:
 
       - name: Record the connect animation and screenshot (connected)
         run: |
-          xcrun simctl io booted recordVideo --codec h264 artifacts/connect.mp4 &
+          xcrun simctl io booted recordVideo --codec h264 --force artifacts/connect.mp4 &
           VID=$!
           sleep 1
           xcrun simctl launch booted com.rez.vpn -RezDemoState connected
           sleep 25
           xcrun simctl io booted screenshot artifacts/connected.png
           kill -INT $VID
+          xcrun simctl spawn booted log show --last 3m --style compact --predicate 'eventMessage CONTAINS "REZDBG" OR process == "RezVPN"' > artifacts/app-log.txt 2>&1 || true
           wait $VID 2>/dev/null || true
           xcrun simctl terminate booted com.rez.vpn || true
           ls -la artifacts
@@ -117,7 +118,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          FILES=$(ls artifacts/home.png artifacts/connected.png artifacts/connect.mp4 RezVPN-unsigned.ipa 2>/dev/null || true)
+          FILES=$(ls artifacts/home.png artifacts/connected.png artifacts/connect.mp4 artifacts/app-log.txt RezVPN-unsigned.ipa 2>/dev/null || true)
           test -n "$FILES" || exit 0
           gh release view ios-preview >/dev/null 2>&1 || gh release create ios-preview --prerelease --latest=false --target "$GITHUB_SHA" --title "REZ VPN iOS preview" --notes "Unsigned iOS build and simulator captures from CI."
           gh release upload ios-preview $FILES --clobber
