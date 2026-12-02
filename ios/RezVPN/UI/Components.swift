@@ -20,7 +20,8 @@ func neonBrush(_ w: CGFloat, _ h: CGFloat, _ alpha: CGFloat) -> LinearGradient {
             .init(color: Color(red: 150 / 255, green: 90 / 255, blue: 255 / 255).opacity(0.75 * alpha), location: 0.75),
             .init(color: Color(red: 220 / 255, green: 90 / 255, blue: 255 / 255).opacity(0.9 * alpha), location: 1),
         ],
-        startPoint: UnitPoint(x: 0, y: 0), endPoint: UnitPoint(x: w, y: h * 0.18)
+        // Compose: start (0,0), end (w, h * 0.18) of the drawn area; UnitPoint is relative
+        startPoint: UnitPoint(x: 0, y: 0), endPoint: UnitPoint(x: 1, y: 0.18)
     )
 }
 
@@ -69,7 +70,8 @@ struct NeonBorder: ViewModifier {
                     Color.clear
                 } else {
                     RoundedRectangle(cornerRadius: radius)
-                        .stroke(neonBrush(geo.size.width, geo.size.height, 0.9 * level), lineWidth: 1.2)
+                        .stroke(neonBrush(geo.size.width, geo.size.height, level), lineWidth: 1.2)
+                        .padding(0.6)
                 }
             }
         )
@@ -90,15 +92,16 @@ struct RezCard<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
+        // Compose order: neonGlow (outside the clip) -> clip -> card -> border -> neonBorder
         content()
-            .neonGlow(neon, radius: radius)
             .background(RezColors.card, in: RoundedRectangle(cornerRadius: radius))
             .overlay(
                 RoundedRectangle(cornerRadius: radius)
-                    .stroke(RezColors.line, lineWidth: 1)
+                    .strokeBorder(RezColors.line, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: radius))
             .neonBorder(neon, radius: radius)
+            .neonGlow(neon, radius: radius)
     }
 }
 

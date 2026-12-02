@@ -148,6 +148,10 @@ enum Ktx {
 
     /// Convenience: load `name.ktx` from the bundle, return nil on any failure.
     static func load(name: String, device: MTLDevice, skipLevels: Int = 0, srgb: Bool = false) -> MTLTexture? {
+        #if targetEnvironment(simulator)
+        // the Simulator GPU has no ETC2: skip reading the 22 MB file, use the JPG
+        return nil
+        #endif
         guard let url = Bundle.main.url(forResource: name, withExtension: "ktx"),
               let data = try? Data(contentsOf: url, options: .mappedIfSafe),
               let image = try? parse(data) else { return nil }

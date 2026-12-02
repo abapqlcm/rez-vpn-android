@@ -61,7 +61,7 @@ jobs:
         run: |
           mkdir -p artifacts
           xcrun simctl launch booted com.rez.vpn -RezDemoState disconnected
-          sleep 8
+          sleep 15
           xcrun simctl io booted screenshot artifacts/home.png
           xcrun simctl terminate booted com.rez.vpn || true
 
