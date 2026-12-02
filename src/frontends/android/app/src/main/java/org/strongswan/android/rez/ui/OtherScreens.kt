@@ -9,7 +9,6 @@
 package org.strongswan.android.rez.ui
 
 import android.content.Intent
-import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,7 +43,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
-import android.widget.Toast
 import kotlinx.coroutines.launch
 import org.strongswan.android.rez.data.Subscription
 import org.strongswan.android.rez.data.Subscriptions
@@ -66,16 +64,8 @@ import org.strongswan.android.data.VpnProfileDataSource
 import org.strongswan.android.rez.ImportActions
 import org.strongswan.android.rez.data.ConnState
 import org.strongswan.android.rez.data.ProfileInfo
-import org.strongswan.android.rez.data.SessionRecord
 import org.strongswan.android.rez.data.VpnRepository
 import org.strongswan.android.rez.data.VpnUiState
-import org.strongswan.android.ui.LogActivity
-import org.strongswan.android.ui.MainActivity
-import org.strongswan.android.ui.SettingsActivity
-import org.strongswan.android.ui.TrustedCertificatesActivity
-import org.strongswan.android.ui.VpnProfileDetailActivity
-import java.text.DateFormat
-import java.util.Date
 
 @Composable
 fun ScreenTitle(title: String, subtitle: String? = null) {
@@ -143,14 +133,9 @@ fun RoutesScreen(state: VpnUiState, actions: ImportActions) {
         ProfileRow(
             p, selected, activeHere,
             onSelect = { VpnRepository.select(p.uuid) },
-            onConnect = {
-                VpnRepository.select(p.uuid)
-                if (activeHere) VpnRepository.disconnect() else VpnRepository.connect(context, p.uuid)
-            },
-            canConnect = activeHere || state.conn == ConnState.DISCONNECTED || state.conn == ConnState.NO_PROFILE,
             onEdit = {
                 context.startActivity(
-                    Intent(context, VpnProfileDetailActivity::class.java).putExtra(VpnProfileDataSource.KEY_UUID, p.uuid)
+                    Intent(context, org.strongswan.android.rez.RezManualProfileActivity::class.java).putExtra(VpnProfileDataSource.KEY_UUID, p.uuid)
                 )
             },
             onDelete = { confirmDelete = p }
@@ -160,8 +145,8 @@ fun RoutesScreen(state: VpnUiState, actions: ImportActions) {
     fun runUpdate(sub: Subscription) {
         scope.launch {
             when (val r = Subscriptions.update(sub.id)) {
-                is Subscriptions.Result.Ok -> Toast.makeText(context, updateSummary(r), Toast.LENGTH_SHORT).show()
-                is Subscriptions.Result.Failed -> Toast.makeText(context, r.message, Toast.LENGTH_LONG).show()
+                is Subscriptions.Result.Ok -> RezSnack.show(updateSummary(r))
+                is Subscriptions.Result.Failed -> RezSnack.show(r.message, error = true)
                 else -> {}
             }
         }
@@ -172,7 +157,7 @@ fun RoutesScreen(state: VpnUiState, actions: ImportActions) {
         if (state.profiles.isEmpty() && subs.isEmpty()) {
             item {
                 BasicText(
-                    "No profiles yet. Add a subscription link, import a .sswan profile from your provider or add one manually.",
+                    "No profiles yet. Add a subscription link, import a profile file from your provider or add one manually.",
                     style = rezText(12.5f, color = RezColors.Muted),
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
                 )
@@ -191,7 +176,7 @@ fun RoutesScreen(state: VpnUiState, actions: ImportActions) {
                             val failed = Subscriptions.updateAll()
                             val msg = if (failed.isEmpty()) "All subscriptions updated"
                             else "${failed.size} of ${subs.size} failed: ${failed.first().second}"
-                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            RezSnack.show(msg, error = failed.isNotEmpty())
                         }
                     }, enabled = !anyBusy)
                 }
@@ -215,7 +200,7 @@ fun RoutesScreen(state: VpnUiState, actions: ImportActions) {
         items(standalone, key = { it.uuid }) { p -> ProfileItem(p) }
         item { SectionLabel("Add profile") }
         item { ActionRow(RezIcons.Link, "Subscription link", "Add a link; its profiles are listed here and can be updated", actions.enterLink) }
-        item { ActionRow(RezIcons.File, "Import .sswan file", "Open a profile file from your device", actions.openFile) }
+        item { ActionRow(RezIcons.File, "Import file", "Open a profile file from your device", actions.openFile) }
         item { ActionRow(RezIcons.Qr, "Scan QR code", "QR code containing a profile or its link", actions.scanQr) }
         item { ActionRow(RezIcons.Plus, "Add manually", "Enter the server and credentials yourself", actions.addManual) }
     }
@@ -305,8 +290,6 @@ private fun ProfileRow(
     selected: Boolean,
     active: Boolean,
     onSelect: () -> Unit,
-    onConnect: () -> Unit,
-    canConnect: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -342,14 +325,12 @@ private fun ProfileRow(
                 )
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            if (!p.managed) {
+        if (!p.managed) {
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 SmallButton("Edit", RezIcons.Edit, onEdit)
                 Spacer(Modifier.width(8.dp))
                 SmallButton("Delete", RezIcons.Trash, onDelete, enabled = !active)
-                Spacer(Modifier.width(8.dp))
             }
-            SmallButton(if (active) "Disconnect" else "Connect", RezIcons.Bolt, onConnect, primary = true, enabled = canConnect)
         }
     }
 }
@@ -373,148 +354,128 @@ fun SmallButton(text: String, icon: ImageVector, onClick: () -> Unit, primary: B
 }
 
 /* ------------------------------------------------------------------ */
-/* Activity: current session + local session history                   */
-
-@Composable
-fun ActivityScreen(state: VpnUiState) {
-    val context = LocalContext.current
-    val traffic by VpnRepository.traffic.collectAsState()
-    val ping by VpnRepository.ping.collectAsState()
-    val sessions by VpnRepository.sessions.collectAsState()
-    val connected = state.conn == ConnState.CONNECTED
-    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(connected) {
-        while (connected) {
-            now = SystemClock.elapsedRealtime()
-            delay(1000)
-        }
-    }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-        item { ScreenTitle("Activity", "Traffic of the current connection and recent sessions on this device.") }
-        item {
-            RezCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RezIcon(RezIcons.Bars, RezColors.Teal, 18.dp)
-                        Spacer(Modifier.width(8.dp))
-                        BasicText("Current session", style = rezText(13f, FontWeight.Medium), modifier = Modifier.weight(1f))
-                        BasicText(
-                            if (connected && state.connectedSince > 0) formatDuration(now - state.connectedSince) else statusTexts(state).title.lowercase().replaceFirstChar { it.uppercase() },
-                            style = rezText(12f, color = if (connected) RezColors.Teal else RezColors.Muted)
-                        )
-                    }
-                    TrafficGraph(Modifier.fillMaxWidth().height(120.dp).padding(top = 12.dp), live = connected)
-                    Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                        KeyValue("Download", if (connected) formatRateText(traffic.rxBps) else NA, Modifier.weight(1f))
-                        KeyValue("Upload", if (connected) formatRateText(traffic.txBps) else NA, Modifier.weight(1f))
-                        KeyValue("Latency", if (connected && ping != null) "$ping ms" else NA, Modifier.weight(1f))
-                    }
-                    Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                        KeyValue("Received", if (connected && traffic.available) formatBytesText(traffic.rxBytes) else NA, Modifier.weight(1f))
-                        KeyValue("Sent", if (connected && traffic.available) formatBytesText(traffic.txBytes) else NA, Modifier.weight(1f))
-                        KeyValue("Packets", if (connected && traffic.available) "${traffic.rxPackets} / ${traffic.txPackets}" else NA, Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-        item { SectionLabel("Recent sessions") }
-        if (sessions.isEmpty()) {
-            item {
-                BasicText("No finished sessions yet.", style = rezText(12.5f, color = RezColors.Muted), modifier = Modifier.padding(horizontal = 20.dp))
-            }
-        }
-        items(sessions) { s -> SessionRow(s) }
-        item { SectionLabel("Diagnostics") }
-        item {
-            ActionRow(RezIcons.Log, "VPN log", "Detailed IKEv2 log of the VPN service", {
-                context.startActivity(Intent(context, LogActivity::class.java))
-            })
-        }
-    }
-}
-
-@Composable
-private fun KeyValue(key: String, value: String, modifier: Modifier) {
-    Column(modifier) {
-        BasicText(key, style = rezText(10f, color = RezColors.Muted))
-        BasicText(value, style = rezText(13.5f, FontWeight.Medium), maxLines = 1, modifier = Modifier.padding(top = 2.dp))
-    }
-}
-
-@Composable
-private fun SessionRow(s: SessionRecord) {
-    val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(RezColors.Card)
-            .border(1.dp, RezColors.Line, RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            BasicText(s.profile.ifEmpty { "VPN" }, style = rezText(13f, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            BasicText(
-                "${fmt.format(Date(s.start))} \u2022 ${formatDuration(s.end - s.start)}${if (s.endReason == "error") " \u2022 ended with error" else ""}",
-                style = rezText(10.5f, color = RezColors.Muted), maxLines = 1, modifier = Modifier.padding(top = 2.dp)
-            )
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            BasicText("\u2193 ${formatBytesText(if (s.rxBytes >= 0) s.rxBytes else null)}", style = rezText(11f, color = RezColors.Cyan))
-            BasicText("\u2191 ${formatBytesText(if (s.txBytes >= 0) s.txBytes else null)}", style = rezText(11f, color = RezColors.Muted))
-        }
-    }
-}
-
-/* ------------------------------------------------------------------ */
-/* Settings                                                            */
+/* Settings (1.4.1 look): grouped glass cards                          */
 
 @Composable
 fun SettingsScreen(lowPower: Boolean, onLowPower: (Boolean) -> Unit) {
     val context = LocalContext.current
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+    val latest by org.strongswan.android.rez.update.Updates.latest.collectAsState()
+    var batteryIgnored by remember { mutableStateOf(isIgnoringBattery(context)) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) batteryIgnored = isIgnoringBattery(context)
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
+    val update = latest?.takeIf { org.strongswan.android.rez.update.Updates.isNewer(it.version) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
         item { ScreenTitle("Settings") }
-        item { SectionLabel("VPN") }
         item {
-            ActionRow(RezIcons.Settings, "VPN settings", "Default profile, IPv6 transport, battery and log options", {
-                context.startActivity(Intent(context, SettingsActivity::class.java))
-            })
-        }
-        item {
-            ActionRow(RezIcons.Shield, "CA certificates", "Trusted certificates used to verify servers", {
-                context.startActivity(Intent(context, TrustedCertificatesActivity::class.java))
-            })
-        }
-        item {
-            ActionRow(RezIcons.ListIcon, "Profile manager", "All saved VPN profiles", {
-                context.startActivity(Intent(context, MainActivity::class.java))
-            })
-        }
-        item {
-            ActionRow(RezIcons.Log, "Log", "VPN service log", {
-                context.startActivity(Intent(context, LogActivity::class.java))
-            })
-        }
-        item { SectionLabel("Appearance") }
-        item {
-            ActionRow(RezIcons.Bolt, "Low power animation", "30 fps, fewer layers and smaller textures for the globe", { onLowPower(!lowPower) }) {
-                Switch(
-                    checked = lowPower,
-                    onCheckedChange = { onLowPower(it) },
-                    colors = SwitchDefaults.colors(checkedTrackColor = RezColors.Teal, checkedThumbColor = Color(0xFF021A14)),
-                    modifier = Modifier.semantics { contentDescription = "Low power animation" }
-                )
+            SettingsGroup("Connection") {
+                SettingsRow(RezIcons.Bolt, "Ignore battery optimization", if (batteryIgnored) "On \u2022 the VPN keeps running in the background" else "Off \u2022 Android may stop the VPN to save battery", {
+                    toggleBattery(context, batteryIgnored)
+                }) {
+                    RezSwitch(batteryIgnored, { toggleBattery(context, batteryIgnored) }, "Ignore battery optimization")
+                }
             }
         }
-        item { SectionLabel("About") }
+        item {
+            SettingsGroup("Appearance") {
+                SettingsRow(RezIcons.Globe, "Low power animation", "30 fps, fewer layers and smaller textures for the globe", { onLowPower(!lowPower) }) {
+                    RezSwitch(lowPower, onLowPower, "Low power animation")
+                }
+            }
+        }
+        item {
+            SettingsGroup("App") {
+                SettingsRow(RezIcons.Refresh, "Check update", if (update != null) "Version ${update.version} is available" else "Look for a new version", {
+                    context.startActivity(Intent(context, org.strongswan.android.rez.update.UpdateActivity::class.java))
+                }) {
+                    if (update != null) {
+                        Box(
+                            Modifier.clip(RoundedCornerShape(8.dp)).background(RezColors.Teal.copy(alpha = 0.16f))
+                                .border(1.dp, RezColors.Teal.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) { BasicText("NEW", style = rezText(10f, FontWeight.SemiBold, RezColors.Teal, 0.08f)) }
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    RezIcon(RezIcons.Chevron, RezColors.Cyan, 14.dp)
+                }
+                GroupDivider()
+                SettingsRow(RezIcons.Log, "Log", null, {
+                    context.startActivity(Intent(context, org.strongswan.android.rez.RezLogActivity::class.java))
+                })
+                GroupDivider()
+                SettingsRow(RezIcons.Info, "About app", null, {
+                    context.startActivity(Intent(context, org.strongswan.android.rez.RezAboutActivity::class.java))
+                })
+            }
+        }
         item {
             BasicText(
-                "REZ VPN ${BuildConfig.VERSION_NAME} \u2022 IKEv2",
-                style = rezText(11f, color = RezColors.Muted),
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
+                "REZ VPN ${BuildConfig.VERSION_NAME}",
+                style = rezText(11.5f, color = RezColors.Muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                modifier = Modifier.fillMaxWidth().padding(top = 26.dp)
             )
         }
+    }
+}
+
+private fun isIgnoringBattery(context: android.content.Context): Boolean =
+    (context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(context.packageName)
+
+private fun toggleBattery(context: android.content.Context, ignored: Boolean) {
+    try {
+        if (!ignored) {
+            context.startActivity(
+                Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + context.packageName))
+            )
+        } else {
+            /* Android only lets the user turn it back on in the system list */
+            context.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            RezSnack.show("Find REZ VPN in the list and choose Optimize")
+        }
+    } catch (e: Exception) {
+        RezSnack.show("Battery settings are not available on this device", error = true)
+    }
+}
+
+@Composable
+private fun SettingsGroup(title: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    SectionLabel(title)
+    GlassCard(Modifier.padding(horizontal = 16.dp), radius = 18.dp) {
+        content()
+    }
+}
+
+@Composable
+private fun GroupDivider() {
+    Box(Modifier.fillMaxWidth().padding(start = 50.dp).height(1.dp).background(RezColors.Line.copy(alpha = 0.6f)))
+}
+
+@Composable
+private fun SettingsRow(icon: ImageVector, title: String, subtitle: String?, onClick: () -> Unit, trailing: @Composable (() -> Unit)? = null) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button) { onClick() }
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(36.dp).clip(RoundedCornerShape(11.dp))
+                .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0x3300E5C5), Color(0x2600C2FF))))
+                .border(1.dp, Color(0x3300D9FF), RoundedCornerShape(11.dp)),
+            contentAlignment = Alignment.Center
+        ) { RezIcon(icon, RezColors.Cyan, 18.dp) }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            BasicText(title, style = rezText(14.5f))
+            if (subtitle != null) BasicText(subtitle, style = rezText(11.5f, color = RezColors.Muted), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+        }
+        if (trailing != null) Row(verticalAlignment = Alignment.CenterVertically) { trailing() } else RezIcon(RezIcons.Chevron, RezColors.Cyan, 14.dp)
     }
 }

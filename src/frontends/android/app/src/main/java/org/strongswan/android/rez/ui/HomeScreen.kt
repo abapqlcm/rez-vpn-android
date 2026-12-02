@@ -122,7 +122,6 @@ fun HomeScreen(
     onGlobeSlot: (Rect) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenRoutes: () -> Unit,
-    onOpenActivity: () -> Unit,
     onImport: () -> Unit
 ) {
     val context = LocalContext.current
@@ -135,6 +134,7 @@ fun HomeScreen(
 
     Column(Modifier.fillMaxSize()) {
         Header(texts, state.conn, onOpenSettings)
+        var tapPulse by remember { androidx.compose.runtime.mutableIntStateOf(0) }
         /* globe slot: the GL layer behind draws the Earth framed in this box */
         val toggleLabel = when (state.conn) {
             ConnState.CONNECTED, ConnState.CONNECTING -> "Disconnect"
@@ -154,16 +154,19 @@ fun HomeScreen(
                     role = Role.Button,
                     enabled = state.conn != ConnState.DISCONNECTING
                 ) {
+                    tapPulse++
                     if (state.conn == ConnState.NO_PROFILE) onImport() else VpnRepository.toggle(context)
                 }
-        )
+        ) {
+            ConnectPulse(state.conn == ConnState.CONNECTING, tapPulse)
+        }
         StatusBlock(texts, state.conn, scene)
         Spacer(Modifier.height(14.dp))
         StatsRow(connected, traffic, ping)
         Spacer(Modifier.height(14.dp))
         RouteCard(state, onOpenRoutes, onImport, scene)
         Spacer(Modifier.height(12.dp))
-        TrafficCard(connected, traffic, onOpenActivity, scene)
+        TrafficCard(connected, traffic, scene)
         Spacer(Modifier.height(12.dp))
     }
 }
@@ -511,15 +514,14 @@ private fun ChainNode(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
 }
 
 @Composable
-private fun TrafficCard(connected: Boolean, traffic: TrafficSnapshot, onOpenActivity: () -> Unit, neon: Float = 0f) {
+private fun TrafficCard(connected: Boolean, traffic: TrafficSnapshot, neon: Float = 0f) {
     val amp by animateFloatAsState(if (connected) 1f else 0.35f, tween(800), label = "traffic")
     RezCard(
         Modifier
             .padding(horizontal = 16.dp)
             .fillMaxWidth()
             .height(108.dp)
-            .semantics { contentDescription = "Live traffic, open activity" }
-            .clickable(role = Role.Button) { onOpenActivity() },
+            .semantics { contentDescription = "Live traffic" },
         neon = neon
     ) {
         Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 8.dp)) {
@@ -531,7 +533,6 @@ private fun TrafficCard(connected: Boolean, traffic: TrafficSnapshot, onOpenActi
                 val rx = if (connected) formatRateText(traffic.rxBps ?: 0.0) else "0 bps"
                 val tx = if (connected) formatRateText(traffic.txBps ?: 0.0) else "0 bps"
                 BasicText("\u2193 $rx   \u2191 $tx", style = rezText(10f, color = RezColors.Muted), maxLines = 1, modifier = Modifier.weight(1f))
-                RezIcon(RezIcons.Chevron, RezColors.Cyan, 14.dp)
             }
             val totals = if (connected && traffic.available)
                 "Received ${formatBytesText(traffic.rxBytes)} \u2022 Sent ${formatBytesText(traffic.txBytes)}"
@@ -543,6 +544,54 @@ private fun TrafficCard(connected: Boolean, traffic: TrafficSnapshot, onOpenActi
                     .weight(1f)
                     .padding(top = 4.dp),
                 live = connected
+            )
+        }
+    }
+}
+
+
+/**
+ * 1.4.1: pulsing rings around the Earth while the tunnel is being set up,
+ * plus one soft ring on every tap of the globe.
+ */
+@Composable
+private fun ConnectPulse(connecting: Boolean, taps: Int) {
+    val level by animateFloatAsState(if (connecting) 1f else 0f, tween(if (connecting) 500 else 900), label = "pulseLevel")
+    val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "pulse")
+    val ph by inf.animateFloat(
+        0f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(tween(1800, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "ph"
+    )
+    val tap = remember { androidx.compose.animation.core.Animatable(1f) }
+    androidx.compose.runtime.LaunchedEffect(taps) {
+        if (taps > 0) {
+            tap.snapTo(0f)
+            tap.animateTo(1f, tween(700, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        }
+    }
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        val c = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
+        val r0 = minOf(size.height, size.width * 356f / 390f) * 0.36f
+        if (level > 0.01f) {
+            for (i in 0 until 3) {
+                val u = (ph + i / 3f) % 1f
+                val e = 1f - (1f - u) * (1f - u)
+                val a = level * (1f - u) * (1f - u) * 0.55f
+                drawCircle(
+                    androidx.compose.ui.graphics.Brush.radialGradient(
+                        0.86f to Color.Transparent, 0.97f to RezColors.Cyan.copy(alpha = a), 1f to Color.Transparent,
+                        center = c, radius = r0 * (1.02f + 0.55f * e)
+                    ),
+                    radius = r0 * (1.02f + 0.55f * e), center = c
+                )
+            }
+        }
+        if (tap.value < 1f) {
+            val u = tap.value
+            drawCircle(
+                RezColors.Teal.copy(alpha = 0.45f * (1f - u)), radius = r0 * (0.95f + 0.4f * u), center = c,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5f * density * (1f - u) + 0.5f)
             )
         }
     }

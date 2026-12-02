@@ -102,6 +102,10 @@ object GlobeClock {
     var connectedT = 0.0
     /** reveal progress of the connected aurora scene (0..1) */
     var sceneRaw = 0f
+    /** 1.4.1 server zoom: raw ramps (eased when used) and the smoothed camera distance */
+    var zoomIn = 0f
+    var zoomOut = 0f
+    var camZ = Float.NaN
     var lastFrameNanos = 0L
 }
 
@@ -676,12 +680,13 @@ class GlobeRenderer(
         arcMesh = null
         arcGlowMesh?.delete()
         arcGlowMesh = null
-        /* target orientation: midpoint of the route (or Tehran alone) faces the viewer, north up */
+        /* target orientation (1.4.1): the server faces the viewer, slightly below
+           centre so the arc from Tehran stays in view, north up (or Tehran alone) */
         if (hasServer) {
             GlMath.latLon(serverLocal, sLat, sLon)
-            vT[0] = tehranLocal[0] + serverLocal[0]
-            vT[1] = tehranLocal[1] + serverLocal[1]
-            vT[2] = tehranLocal[2] + serverLocal[2]
+            vT[0] = serverLocal[0] * 0.82f + tehranLocal[0] * 0.18f
+            vT[1] = serverLocal[1] * 0.82f + tehranLocal[1] * 0.18f
+            vT[2] = serverLocal[2] * 0.82f + tehranLocal[2] * 0.18f
         } else {
             vT[0] = tehranLocal[0]; vT[1] = tehranLocal[1]; vT[2] = tehranLocal[2]
         }
@@ -825,7 +830,16 @@ class GlobeRenderer(
         /* ---- camera ---- */
         camX = sin(tf * 0.4f) * 0.04f
         camY = cos(tf * 0.33f) * 0.03f
-        camZ = 5.45f - 0.3f * k
+        /* 1.4.1 server zoom: dolly in while the globe turns to the server, then
+           ease half way back once connected.  Raw ramps advance with frame time
+           and are eased (cubic in-out); the distance is low-pass filtered on top
+           so a reversal mid-way (cancel, quick reconnect) never jerks. */
+        c.zoomIn = step(c.zoomIn, if (active) 1f else 0f, dt, config.turnSec + 0.6f, config.turnSec + 0.4f)
+        val settled = mode == GlobeMode.CONNECTED && (if (hasServer) c.arcRaw >= 1f else c.turnRaw >= 1f)
+        c.zoomOut = step(c.zoomOut, if (settled) 1f else 0f, dt, 3.2f, config.turnSec + 0.4f)
+        val zTarget = 5.45f - 0.72f * GlMath.eio(c.zoomIn) + 0.26f * GlMath.eio(c.zoomOut) * GlMath.eio(c.zoomIn)
+        c.camZ = if (c.camZ.isNaN()) zTarget else c.camZ + (zTarget - c.camZ) * (1f - exp(-dt / 0.18f))
+        camZ = c.camZ
         setupCamera()
 
         val coreAEarth = if (mask and Layers.CORE != 0) connecting * (0.6f + 0.6f * pulse(t)) + on * (0.28f + 0.06f * sinT(t, config.connectedPulseSec)) else 0f
@@ -853,7 +867,8 @@ class GlobeRenderer(
         } else {
             SceneSignal.level = 0f
         }
-        inputs.halfRate = sc != null && sc.raw >= 1f && c.onRaw >= 1f && (c.arrivedT < 0.0 || c.arrivedT > 2.0)
+        inputs.halfRate = sc != null && sc.raw >= 1f && c.onRaw >= 1f && (c.arrivedT < 0.0 || c.arrivedT > 2.0) &&
+            (c.zoomOut >= 1f || c.zoomIn <= 0f) && abs(c.camZ - zTarget) < 2e-3f
         val sceneOn = sc != null && sc.visible
 
         /* ================= draw ================= */

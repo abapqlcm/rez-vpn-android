@@ -431,6 +431,7 @@ object VpnRepository : VpnStateService.VpnStateListener {
         onTransition(lastConn, conn, profile)
         lastConn = conn
         _state.value = VpnUiState(conn, profile, profiles, errorText, retryIn, since, svc != null)
+        runCatching { org.strongswan.android.rez.RezWidget.refresh(app, _state.value) }
     }
 
     private fun onTransition(from: ConnState, to: ConnState, profile: ProfileInfo?) {

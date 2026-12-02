@@ -89,6 +89,9 @@ public class StrongSwanApplication extends Application
 
 		mUserCertificateManager = new ManagedUserCertificateManager(mContext, mManagedConfigurationService, mDatabaseHelper);
 
+		/* REZ VPN: state for the home screen widget even without the main screen */
+		org.strongswan.android.rez.data.VpnRepository.init(this);
+
 		reloadManagedConfigurationAndNotifyListeners();
 
 		final IntentFilter restrictionsFilter = new IntentFilter(Intent.ACTION_APPLICATION_RESTRICTIONS_CHANGED);

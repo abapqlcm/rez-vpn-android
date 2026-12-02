@@ -13,7 +13,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -84,7 +83,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import org.strongswan.android.rez.globe.GlobeLayer
 import org.strongswan.android.rez.globe.GlobeMode
-import org.strongswan.android.rez.ui.ActivityScreen
 import org.strongswan.android.rez.ui.ActionRow
 import org.strongswan.android.rez.ui.HomeScreen
 import org.strongswan.android.rez.ui.RezColors
@@ -93,10 +91,24 @@ import org.strongswan.android.rez.ui.RezTextField
 import org.strongswan.android.rez.ui.RezIcon
 import org.strongswan.android.rez.ui.RezIcons
 import org.strongswan.android.rez.ui.RezTheme
+import org.strongswan.android.rez.ui.RezScreenBackground
+import org.strongswan.android.rez.ui.RezSnack
+import org.strongswan.android.rez.ui.RezSnackHost
+import org.strongswan.android.rez.update.ReleaseInfo
+import org.strongswan.android.rez.update.UpdateActivity
+import org.strongswan.android.rez.update.Updates
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalView
+import android.view.HapticFeedbackConstants
 import org.strongswan.android.rez.ui.RoutesScreen
 import org.strongswan.android.rez.ui.SettingsScreen
 import org.strongswan.android.rez.ui.rezText
-import org.strongswan.android.ui.VpnProfileDetailActivity
 import org.strongswan.android.ui.VpnProfileImportActivity
 import java.io.File
 
@@ -131,7 +143,7 @@ class RezActivity : ComponentActivity() {
     }
 }
 
-private enum class Tab(val label: String) { HOME("Home"), ROUTES("Routes"), ACTIVITY("Activity"), SETTINGS("Settings") }
+private enum class Tab(val label: String) { HOME("Home"), ROUTES("Routes"), SETTINGS("Settings") }
 
 fun startImport(context: Context, uri: Uri, grant: Boolean = false) {
     val intent = Intent(context, VpnProfileImportActivity::class.java)
@@ -183,6 +195,39 @@ fun RezApp() {
         onDispose { lifecycle.removeObserver(obs) }
     }
 
+    /* 1.4.1: short haptic tick when the tunnel is up, a double one on errors */
+    val view = LocalView.current
+    var lastConn by remember { mutableStateOf(state.conn) }
+    LaunchedEffect(state.conn) {
+        if (state.conn != lastConn) {
+            when (state.conn) {
+                ConnState.CONNECTED -> view.performHapticFeedback(
+                    if (android.os.Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.LONG_PRESS
+                )
+                ConnState.ERROR -> view.performHapticFeedback(
+                    if (android.os.Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
+                )
+                else -> {}
+            }
+            lastConn = state.conn
+        }
+    }
+
+    /* 1.4.1: update check on launch (once per new version) + periodic check */
+    var offer by remember { mutableStateOf<ReleaseInfo?>(null) }
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        Updates.schedule(context)
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !Updates.askedNotifications(context) &&
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            Updates.markAskedNotifications(context)
+            notifLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val info = runCatching { Updates.fetchLatest() }.getOrNull()
+        if (info != null && Updates.isNewer(info.version) && Updates.lastAnnounced(context) != info.version) offer = info
+    }
+
     val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) startImport(context, uri)
     }
@@ -232,28 +277,43 @@ fun RezApp() {
             lowPower = lowPower || systemLow
         )
 
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        /* edge to edge (1.4.1): every tab paints its own background behind the
+           status bar; only Home lets the globe show through */
+        Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (tab) {
-                    Tab.HOME.ordinal -> HomeScreen(
-                        state,
-                        onGlobeSlot = { slot = it },
-                        onOpenSettings = { tab = Tab.SETTINGS.ordinal },
-                        onOpenRoutes = { tab = Tab.ROUTES.ordinal },
-                        onOpenActivity = { tab = Tab.ACTIVITY.ordinal },
-                        onImport = { showImport = true }
-                    )
-                    else -> Box(Modifier.fillMaxSize().background(RezColors.Background)) {
-                        when (tab) {
-                            Tab.ROUTES.ordinal -> RoutesScreen(state, actions)
-                            Tab.ACTIVITY.ordinal -> ActivityScreen(state)
-                            else -> SettingsScreen(lowPower) {
-                                lowPower = it
-                                VpnRepository.lowPowerAnimation = it
+                AnimatedContent(
+                    targetState = tab,
+                    transitionSpec = {
+                        val dir = if (targetState > initialState) 1 else -1
+                        (fadeIn(tween(260, delayMillis = 40)) + slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { dir * it / 10 }) togetherWith
+                            (fadeOut(tween(180)) + slideOutHorizontally(tween(320, easing = FastOutSlowInEasing)) { -dir * it / 14 })
+                    },
+                    label = "tabs"
+                ) { t ->
+                    when (t) {
+                        Tab.HOME.ordinal -> Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                            HomeScreen(
+                                state,
+                                onGlobeSlot = { slot = it },
+                                onOpenSettings = { tab = Tab.SETTINGS.ordinal },
+                                onOpenRoutes = { tab = Tab.ROUTES.ordinal },
+                                onImport = { showImport = true }
+                            )
+                        }
+                        else -> RezScreenBackground {
+                            Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                                when (t) {
+                                    Tab.ROUTES.ordinal -> RoutesScreen(state, actions)
+                                    else -> SettingsScreen(lowPower) {
+                                        lowPower = it
+                                        VpnRepository.lowPowerAnimation = it
+                                    }
+                                }
                             }
                         }
                     }
                 }
+                RezSnackHost(Modifier.align(Alignment.BottomCenter))
             }
             BottomNav(tab) { tab = it }
         }
@@ -277,6 +337,25 @@ fun RezApp() {
         }
     }
 
+    offer?.let { info ->
+        RezDialog(
+            title = "Update available",
+            onDismiss = { Updates.markAnnounced(context, info.version); offer = null },
+            confirmText = "Update",
+            dismissText = "Later",
+            onConfirm = {
+                Updates.markAnnounced(context, info.version)
+                offer = null
+                context.startActivity(Intent(context, UpdateActivity::class.java).putExtra(UpdateActivity.EXTRA_START, true))
+            }
+        ) {
+            BasicText(
+                "REZ VPN ${info.version} is ready. You have ${Updates.current}. It downloads inside the app and installs over this version, your profiles stay.",
+                style = rezText(13.5f, color = RezColors.Muted2)
+            )
+        }
+    }
+
     if (showLink) {
         var url by remember { mutableStateOf("") }
         var error by remember { mutableStateOf<String?>(null) }
@@ -296,7 +375,7 @@ fun RezApp() {
                             is Subscriptions.Result.Ok -> {
                                 showLink = false
                                 tab = Tab.ROUTES.ordinal
-                                Toast.makeText(context, org.strongswan.android.rez.ui.updateSummary(r), Toast.LENGTH_SHORT).show()
+                                RezSnack.show(org.strongswan.android.rez.ui.updateSummary(r))
                             }
                             is Subscriptions.Result.NeedsImportScreen -> {
                                 /* certificate profiles need the interactive import */
@@ -350,10 +429,10 @@ private fun handleQr(context: Context, text: String) {
                 val content = FileProvider.getUriForFile(context, context.packageName + ".files", file)
                 startImport(context, content, grant = true)
             } catch (e: Exception) {
-                Toast.makeText(context, "Could not read the QR profile", Toast.LENGTH_SHORT).show()
+                RezSnack.show("Could not read the QR profile", error = true)
             }
         }
-        else -> Toast.makeText(context, "This QR code is not a VPN profile", Toast.LENGTH_SHORT).show()
+        else -> RezSnack.show("This QR code is not a VPN profile", error = true)
     }
 }
 
@@ -378,11 +457,11 @@ private fun ImportSheet(actions: ImportActions) {
         )
         BasicText("Import VPN profile", style = rezText(17f, FontWeight.Medium), modifier = Modifier.padding(start = 20.dp, top = 16.dp))
         BasicText(
-            "Profiles come from your VPN provider as a .sswan file, QR code or link.",
+            "Profiles come from your VPN provider as a file, QR code or link.",
             style = rezText(11.5f, color = RezColors.Muted),
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 8.dp)
         )
-        ActionRow(RezIcons.File, "Open .sswan file", null, actions.openFile)
+        ActionRow(RezIcons.File, "Import file", null, actions.openFile)
         ActionRow(RezIcons.Qr, "Scan QR code", null, actions.scanQr)
         ActionRow(RezIcons.Link, "Subscription link", null, actions.enterLink)
         ActionRow(RezIcons.Plus, "Add manually", null, actions.addManual)
@@ -402,7 +481,6 @@ private fun BottomNav(tab: Int, onSelect: (Int) -> Unit) {
         ) {
             NavItem(RezIcons.Home, Tab.HOME, tab, onSelect, Modifier.weight(1f))
             NavItem(RezIcons.Routes, Tab.ROUTES, tab, onSelect, Modifier.weight(1f))
-            NavItem(RezIcons.Activity, Tab.ACTIVITY, tab, onSelect, Modifier.weight(1f))
             NavItem(RezIcons.Settings, Tab.SETTINGS, tab, onSelect, Modifier.weight(1f))
         }
     }

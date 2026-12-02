@@ -24,6 +24,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -75,11 +76,29 @@
             android:theme="@style/RezTheme"
             android:windowSoftInputMode="adjustResize" />
         <activity
-            android:name=".rez.RezLicensesActivity"
-            android:label="Open source licenses"
-            android:theme="@style/RezTheme"
-            android:exported="false">
-        </activity>
+            android:name=".rez.RezAboutActivity"
+            android:exported="false"
+            android:theme="@style/RezTheme" />
+        <activity
+            android:name=".rez.RezLogActivity"
+            android:exported="false"
+            android:theme="@style/RezTheme" />
+        <activity
+            android:name=".rez.update.UpdateActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/RezTheme" />
+        <receiver
+            android:name=".rez.RezWidget"
+            android:label="REZ VPN"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/rez_widget_info" />
+        </receiver>
         <activity
             android:name=".ui.VpnProfileControlActivity"
             android:theme="@style/TransparentActivity"

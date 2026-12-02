@@ -644,7 +644,7 @@ public class VpnProfileControlActivity extends AppCompatActivity
 				.setMessage(R.string.certificate_required_text)
 				.setNegativeButton(android.R.string.cancel, (dialog, which) -> getActivity().finish())
 				.setPositiveButton(R.string.edit_profile, (dialog, which) -> {
-					Intent editIntent = new Intent(getActivity(), VpnProfileDetailActivity.class);
+					Intent editIntent = new Intent(getActivity(), org.strongswan.android.rez.RezManualProfileActivity.class);
 					editIntent.putExtra(VpnProfileDataSource.KEY_UUID, profileInfo.getString(VpnProfileDataSource.KEY_UUID));
 					startActivity(editIntent);
 					getActivity().finish();

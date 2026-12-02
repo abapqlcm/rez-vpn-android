@@ -8,6 +8,14 @@
  */
 package org.strongswan.android.rez.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -389,3 +397,137 @@ fun FormTopBar(title: String, onClose: () -> Unit) {
         BasicText(title, style = rezText(16f, FontWeight.Medium), modifier = Modifier.align(Alignment.Center), maxLines = 1)
     }
 }
+
+/* ------------------------------------------------------------------ */
+/* 1.4.1: switches, choice chips and sheets used by the profile editor */
+
+/** REZ switch: teal track with a glowing thumb */
+@Composable
+fun RezSwitch(checked: Boolean, onChange: (Boolean) -> Unit, description: String) {
+    val pos by animateFloatAsState(if (checked) 1f else 0f, tween(220), label = "sw")
+    val track = lerp(Color(0x33AACDF0), RezColors.Teal, pos)
+    Box(
+        Modifier
+            .size(width = 46.dp, height = 28.dp)
+            .clip(CircleShape)
+            .background(if (checked) Brush.horizontalGradient(listOf(Color(0xFF00E5C5), Color(0xFF00C2FF))) else SolidColor(track))
+            .border(1.dp, if (checked) Color.Transparent else RezColors.Line, CircleShape)
+            .semantics { contentDescription = description }
+            .clickable(role = Role.Switch) { onChange(!checked) }
+            .padding(3.dp)
+    ) {
+        Box(
+            Modifier
+                .padding(start = (18f * pos).dp)
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(if (checked) Color(0xFF02141C) else Color(0xFFCFE3F5))
+        )
+    }
+}
+
+/** row with a title, optional subtitle and a switch */
+@Composable
+fun SwitchRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit, icon: ImageVector? = null) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Switch) { onChange(!checked) }
+            .padding(vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            RezIcon(icon, RezColors.Cyan, 19.dp)
+            Spacer(Modifier.width(12.dp))
+        }
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            BasicText(title, style = rezText(14f))
+            if (subtitle != null) BasicText(subtitle, style = rezText(11.5f, color = RezColors.Muted), modifier = Modifier.padding(top = 2.dp))
+        }
+        RezSwitch(checked, onChange, title)
+    }
+}
+
+/** segmented choice: one of several pills */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun <T> ChoiceChips(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+    FlowRow(
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+    ) {
+        for ((value, label) in options) {
+            val on = value == selected
+            val shape = RoundedCornerShape(12.dp)
+            Box(
+                Modifier
+                    .clip(shape)
+                    .background(if (on) RezColors.Teal.copy(alpha = 0.14f) else Color(0x40061426), shape)
+                    .border(1.dp, if (on) RezColors.Teal.copy(alpha = 0.75f) else RezColors.Line, shape)
+                    .semantics { contentDescription = label }
+                    .clickable(role = Role.RadioButton) { onSelect(value) }
+                    .padding(horizontal = 13.dp, vertical = 9.dp)
+            ) {
+                BasicText(label, style = rezText(12.5f, if (on) FontWeight.Medium else FontWeight.Normal, if (on) RezColors.Teal else RezColors.Muted2))
+            }
+        }
+    }
+}
+
+/** tappable value row inside a card (e.g. a certificate picker) */
+@Composable
+fun PickerRow(icon: ImageVector, label: String, value: String, onClick: () -> Unit, error: String? = null) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(Modifier.fillMaxWidth()) {
+        FieldLabel(label, Modifier.padding(start = 2.dp, bottom = 6.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .clip(shape)
+                .background(Color(0x80061426), shape)
+                .border(1.dp, if (error != null) RezColors.Error.copy(alpha = 0.8f) else RezColors.Line, shape)
+                .clickable(role = Role.Button) { onClick() }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RezIcon(icon, RezColors.Cyan, 18.dp)
+            Spacer(Modifier.width(10.dp))
+            BasicText(value, style = rezText(14.5f), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            RezIcon(RezIcons.Chevron, RezColors.Cyan, 14.dp)
+        }
+        if (error != null) BasicText(error, style = rezText(11.5f, color = RezColors.Error), modifier = Modifier.padding(start = 4.dp, top = 6.dp))
+    }
+}
+
+
+/** full height sheet in the REZ style, opened over a screen */
+@Composable
+fun RezSheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDismiss() }) {
+            val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+            Column(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.86f)
+                    .clip(shape)
+                    .background(Brush.verticalGradient(listOf(Color(0xFF0B1E38), Color(0xFF061426))), shape)
+                    .border(1.dp, Color(0x4050AAFF), shape)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
+                    .navigationBarsPadding()
+                    .padding(top = 12.dp)
+            ) {
+                Box(Modifier.align(Alignment.CenterHorizontally).size(width = 40.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x40FFFFFF)))
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BasicText(title, style = rezText(17f, FontWeight.Medium), modifier = Modifier.weight(1f))
+                    CircleIconButton(RezIcons.Close, "Close", onDismiss)
+                }
+                content()
+            }
+        }
+    }
+}
+
