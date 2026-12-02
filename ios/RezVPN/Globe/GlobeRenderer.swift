@@ -636,8 +636,8 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
             da.clearDepth = 1
         }
         guard let enc = commandBuffer.makeRenderCommandEncoder(descriptor: rp) else { return }
-        // GL front faces are CCW; the flipped projection makes them CW here
-        enc.setFrontFacing(.clockwise)
+        // GL front faces are CCW; same NDC conventions in Metal (no y flip)
+        enc.setFrontFacing(.counterClockwise)
         enc.setDepthStencilState(depthWrite)
         enc.setCullMode(.none)
         if !underBackground {
@@ -1032,8 +1032,9 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
         let c3 = SIMD4(0, 0, 2 * farZ * nearZ / (nearZ - farZ), 0)         // GL w column
         m.columns.0 = SIMD4(f / aspect, 0, 0, 0)
         m.columns.1 = SIMD4(0, f, 0, 0)
-        m.columns.2 = c2 * 0.5 + c3 * 0.5
-        m.columns.3 = c3
+        // Metal clip z = 0.5 * z_gl + 0.5 * w_gl  (w_gl = -z_eye)
+        m.columns.2 = SIMD4(0, 0, 0.5 * c2.z - 0.5, -1)
+        m.columns.3 = SIMD4(0, 0, 0.5 * c3.z, 0)
         return m
     }
 

@@ -371,7 +371,7 @@ final class AuroraScene {
         f.pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
         if let enc = commandBuffer.makeRenderCommandEncoder(descriptor: f.pass) {
             // same GL -> Metal winding flip as the main renderer
-            enc.setFrontFacing(.clockwise)
+            enc.setFrontFacing(.counterClockwise)
             // target rows: row 0 = bottom of the screen; demo y grows downwards
             let pxPerUnit = Float(f.height) / hs
             let yTop = yw - Self.reflBandUp

@@ -180,10 +180,12 @@ struct GlobeLayer: View {
         inputs.mode = mode
         inputs.serverLat = serverLat
         inputs.serverLon = serverLon
-        inputs.slotLeft = Float(slot.minX)
-        inputs.slotTop = Float(slot.minY)
-        inputs.slotWidth = Float(slot.width)
-        inputs.slotHeight = Float(slot.height)
+        // the slot arrives in points; the renderer works in drawable pixels (Android px)
+        let k = Float(UIScreen.main.scale)
+        inputs.slotLeft = Float(slot.minX) * k
+        inputs.slotTop = Float(slot.minY) * k
+        inputs.slotWidth = Float(slot.width) * k
+        inputs.slotHeight = Float(slot.height) * k
         inputs.lowPower = lowPower
     }
 }

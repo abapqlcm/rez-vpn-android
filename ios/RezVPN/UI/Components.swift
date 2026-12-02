@@ -452,11 +452,12 @@ struct BottomNav: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            .frame(height: 72)
+            // Compose: navigationBarsPadding().height(72.dp).padding(top = 10.dp)
             .padding(.top, 10)
-            .padding(.bottom, 12) // bottom safe area is added by the caller
+            .frame(height: 72, alignment: .top)
         }
-        .background(RezColors.navBackground)
+        // the translucent bar continues under the home indicator (navigationBarsPadding)
+        .background(RezColors.navBackground.ignoresSafeArea(edges: .bottom))
     }
 }
 

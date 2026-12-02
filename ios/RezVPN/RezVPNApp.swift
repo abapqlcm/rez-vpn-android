@@ -8,6 +8,8 @@
  */
 
 import SwiftUI
+import CoreText
+import UIKit
 
 /// debug preview of the connected globe (RezActivity.previewConnected):
 /// "-RezPreviewConnected YES" renders the globe in its connected look
@@ -21,6 +23,7 @@ struct RezVPNApp: App {
     @StateObject private var vpn = VpnManager.shared
 
     init() {
+        RezFonts.register()
         // -RezDemoState disconnected|connected: fake home screen for CI
         // screenshots (no real VPN), DEBUG and Release alike
         VpnManager.shared.applyDemoStateIfRequested()
@@ -367,5 +370,21 @@ struct RezToast: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { onDone() }
             }
             .transition(.opacity)
+    }
+}
+
+
+/// Registers the bundled Inter Tight faces (Android res/font) at launch, in
+/// addition to UIAppFonts, so the custom font is always available.
+enum RezFonts {
+    static func register() {
+        let urls = (Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: nil) ?? [])
+            + (Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: "Fonts") ?? [])
+        for u in urls {
+            var err: Unmanaged<CFError>?
+            CTFontManagerRegisterFontsForURL(u as CFURL, .process, &err)
+        }
+        let names = UIFont.fontNames(forFamilyName: "Inter Tight")
+        NSLog("REZDBG fonts: files=\(urls.map { $0.lastPathComponent }) faces=\(names)")
     }
 }

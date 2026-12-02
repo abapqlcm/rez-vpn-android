@@ -77,7 +77,7 @@ struct RezText: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .font(.custom("InterTight-\(weightName)", size: size))
+            .font(.custom("InterTight-\(weightName)", fixedSize: size))
             .foregroundColor(color)
             .kerning(spacing * size)
     }
@@ -127,7 +127,7 @@ struct RezIcon: View {
             if vector.filled {
                 shape.fill(tint)
             } else {
-                shape.stroke(tint, style: StrokeStyle(lineWidth: vector.strokeWidth, lineCap: .round, lineJoin: .round))
+                shape.stroke(tint, style: StrokeStyle(lineWidth: vector.strokeWidth * size / 24, lineCap: .round, lineJoin: .round))
             }
         }
         .frame(width: size, height: size)
@@ -155,122 +155,100 @@ struct RezIconShape: Shape {
 enum RezPath {
     static func parse(_ d: String) -> Path { parse(d, scale: 1, offsetX: 0, offsetY: 0) }
 
+    /// Tokenizer: command letters and numbers ("-.5.5", "1e-3", "011" flags handled by readFlag).
+    private struct Lexer {
+        let c: [UInt8]; var i = 0
+        init(_ s: String) { c = Array(s.utf8) }
+        mutating func skip() { while i < c.count, c[i] == 32 || c[i] == 44 || c[i] == 9 || c[i] == 10 || c[i] == 13 { i += 1 } }
+        mutating func command() -> UInt8? {
+            skip(); guard i < c.count else { return nil }
+            let ch = c[i]
+            if (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122), ch != 101, ch != 69 { i += 1; return ch }
+            return nil
+        }
+        mutating func hasNumber() -> Bool {
+            skip(); guard i < c.count else { return false }
+            let ch = c[i]; return (ch >= 48 && ch <= 57) || ch == 45 || ch == 43 || ch == 46
+        }
+        mutating func number() -> CGFloat {
+            skip(); let st = i
+            if i < c.count, c[i] == 45 || c[i] == 43 { i += 1 }
+            var dot = false
+            while i < c.count {
+                let ch = c[i]
+                if ch >= 48 && ch <= 57 { i += 1 }
+                else if ch == 46 && !dot { dot = true; i += 1 }
+                else { break }
+            }
+            if i < c.count, c[i] == 101 || c[i] == 69 {
+                i += 1; if i < c.count, c[i] == 45 || c[i] == 43 { i += 1 }
+                while i < c.count, c[i] >= 48 && c[i] <= 57 { i += 1 }
+            }
+            return CGFloat(Double(String(decoding: c[st..<i], as: UTF8.self)) ?? 0)
+        }
+        mutating func flag() -> Bool { skip(); guard i < c.count else { return false }; let v = c[i] == 49; i += 1; return v }
+    }
+
     static func parse(_ d: String, scale: CGFloat, offsetX: CGFloat, offsetY: CGFloat) -> Path {
         var p = Path()
-        var scanner = Scanner(string: d)
-        scanner.charactersToBeSkipped = CharacterSet(charactersIn: " ,\t\n\r")
-        var cur = CGPoint.zero
-        var sub: CGPoint? = nil
-        var lastCtrl: CGPoint? = nil
-        var lastCmd: Character = " "
+        var lx = Lexer(d)
+        var cx: CGFloat = 0, cy: CGFloat = 0, sx: CGFloat = 0, sy: CGFloat = 0
+        var ctrlX: CGFloat = 0, ctrlY: CGFloat = 0
+        var prev: UInt8 = 0
+        var cmd: UInt8 = 0
+        func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * scale + offsetX, y: y * scale + offsetY) }
 
-        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: x * scale + offsetX, y: y * scale + offsetY)
-        }
-
-        while let token = nextToken(&scanner) {
-            let cmd = token.first ?? "M"
-            let isRel = cmd.isLowercase
-            let up = Character(cmd.uppercased())
-            func num() -> CGFloat { scanner.scanDouble().map { CGFloat($0) } ?? 0 }
-
+        while true {
+            if let c = lx.command() { cmd = c }
+            else if cmd != 0, lx.hasNumber() { /* implicit repeat */ if cmd == 77 { cmd = 76 } else if cmd == 109 { cmd = 108 } }
+            else { break }
+            let rel = cmd >= 97
+            let up = rel ? cmd - 32 : cmd
+            let ox: CGFloat = rel ? cx : 0, oy: CGFloat = rel ? cy : 0
             switch up {
-            case "M":
-                var first = true
-                while RezPath.peekDouble(&scanner) {
-                    let x = num(), y = num()
-                    let q = pt(isRel ? cur.x + x : x, isRel ? cur.y + y : y)
-                    if first { p.move(to: q); first = false; sub = q } else { p.addLine(to: q) }
-                    cur = q
-                }
-                lastCmd = up
-            case "L":
-                while RezPath.peekDouble(&scanner) {
-                    let x = num(), y = num()
-                    cur = pt(isRel ? cur.x + x : x, isRel ? cur.y + y : y)
-                    p.addLine(to: cur)
-                }
-                lastCmd = up
-            case "H":
-                while RezPath.peekDouble(&scanner) {
-                    let x = num()
-                    cur = pt(isRel ? cur.x + x : x, cur.y)
-                    p.addLine(to: cur)
-                }
-                lastCmd = up
-            case "V":
-                while RezPath.peekDouble(&scanner) {
-                    let y = num()
-                    cur = pt(cur.x, isRel ? cur.y + y : y)
-                    p.addLine(to: cur)
-                }
-                lastCmd = up
-            case "C":
-                while RezPath.peekDouble(&scanner) {
-                    let x1 = num(), y1 = num(), x2 = num(), y2 = num(), x = num(), y = num()
-                    let c1 = pt(isRel ? cur.x + x1 : x1, isRel ? cur.y + y1 : y1)
-                    let c2 = pt(isRel ? cur.x + x2 : x2, isRel ? cur.y + y2 : y2)
-                    cur = pt(isRel ? cur.x + x : x, isRel ? cur.y + y : y)
-                    p.addCurve(to: cur, control1: c1, control2: c2)
-                    lastCtrl = c2
-                }
-                lastCmd = up
-            case "S":
-                while RezPath.peekDouble(&scanner) {
-                    let x2 = num(), y2 = num(), x = num(), y = num()
-                    let c1 = lastCmd == "C" || lastCmd == "S" ? CGPoint(x: 2*cur.x - (lastCtrl?.x ?? cur.x), y: 2*cur.y - (lastCtrl?.y ?? cur.y)) : cur
-                    let c2 = pt(isRel ? cur.x + x2 : x2, isRel ? cur.y + y2 : y2)
-                    cur = pt(isRel ? cur.x + x : x, isRel ? cur.y + y : y)
-                    p.addCurve(to: cur, control1: c1, control2: c2)
-                    lastCtrl = c2
-                }
-                lastCmd = up
-            case "Q":
-                while RezPath.peekDouble(&scanner) {
-                    let x1 = num(), y1 = num(), x = num(), y = num()
-                    let c1 = pt(isRel ? cur.x + x1 : x1, isRel ? cur.y + y1 : y1)
-                    cur = pt(isRel ? cur.x + x : x, isRel ? cur.y + y : y)
-                    p.addQuadCurve(to: cur, control: c1)
-                    lastCtrl = c1
-                }
-                lastCmd = up
-            case "T":
-                while RezPath.peekDouble(&scanner) {
-                    let x = num(), y = num()
-                    let c1 = lastCmd == "Q" || lastCmd == "T" ? CGPoint(x: 2*cur.x - (lastCtrl?.x ?? cur.x), y: 2*cur.y - (lastCtrl?.y ?? cur.y)) : cur
-                    cur = pt(isRel ? cur.x + x : x, isRel ? cur.y + y : y)
-                    p.addQuadCurve(to: cur, control: c1)
-                    lastCtrl = c1
-                }
-                lastCmd = up
-            case "A":
-                while RezPath.peekDouble(&scanner) {
-                    let rx = num(), ry = num(), rot = num(), laf = num(), sf = num(), x = num(), y = num()
-                    let end = pt(isRel ? cur.x + x : x, isRel ? cur.y + y : y)
-                    appendArc(to: &p, from: cur, to: end, rx: rx * scale, ry: ry * scale,
-                              rotation: rot, largeArc: laf != 0, sweep: sf != 0)
-                    cur = end
-                }
-                lastCmd = up
-            case "Z":
-                if let s = sub { p.addLine(to: s); cur = s }
-                lastCmd = up
-            default: break
+            case 77: // M
+                cx = ox + lx.number(); cy = oy + lx.number(); sx = cx; sy = cy
+                p.move(to: P(cx, cy))
+            case 76: // L
+                cx = ox + lx.number(); cy = oy + lx.number(); p.addLine(to: P(cx, cy))
+            case 72: // H
+                cx = ox + lx.number(); p.addLine(to: P(cx, cy))
+            case 86: // V
+                cy = (rel ? cy : 0) + lx.number(); p.addLine(to: P(cx, cy))
+            case 67: // C
+                let x1 = ox + lx.number(), y1 = oy + lx.number(), x2 = ox + lx.number(), y2 = oy + lx.number()
+                cx = ox + lx.number(); cy = oy + lx.number()
+                p.addCurve(to: P(cx, cy), control1: P(x1, y1), control2: P(x2, y2)); ctrlX = x2; ctrlY = y2
+            case 83: // S
+                let r = prev == 67 || prev == 83
+                let x1 = r ? 2 * cx - ctrlX : cx, y1 = r ? 2 * cy - ctrlY : cy
+                let x2 = ox + lx.number(), y2 = oy + lx.number()
+                cx = ox + lx.number(); cy = oy + lx.number()
+                p.addCurve(to: P(cx, cy), control1: P(x1, y1), control2: P(x2, y2)); ctrlX = x2; ctrlY = y2
+            case 81: // Q
+                let x1 = ox + lx.number(), y1 = oy + lx.number()
+                cx = ox + lx.number(); cy = oy + lx.number()
+                p.addQuadCurve(to: P(cx, cy), control: P(x1, y1)); ctrlX = x1; ctrlY = y1
+            case 84: // T
+                let r = prev == 81 || prev == 84
+                let x1 = r ? 2 * cx - ctrlX : cx, y1 = r ? 2 * cy - ctrlY : cy
+                cx = ox + lx.number(); cy = oy + lx.number()
+                p.addQuadCurve(to: P(cx, cy), control: P(x1, y1)); ctrlX = x1; ctrlY = y1
+            case 65: // A
+                let rx = lx.number(), ry = lx.number(), rot = lx.number()
+                let laf = lx.flag(), sf = lx.flag()
+                let ex = ox + lx.number(), ey = oy + lx.number()
+                appendArc(to: &p, from: P(cx, cy), to: P(ex, ey), rx: rx * scale, ry: ry * scale,
+                          rotation: rot, largeArc: laf, sweep: sf)
+                cx = ex; cy = ey
+            case 90: // Z
+                p.closeSubpath(); cx = sx; cy = sy; cmd = 0
+            default:
+                return p
             }
+            prev = up
         }
         return p
-    }
-
-    private static func nextToken(_ scanner: inout Scanner) -> String? {
-        guard let ws = scanner.scanCharacters(from: .init(charactersIn: "MmLlHhVvCcSsQqTtAaZz")) , !ws.isEmpty else { return nil }
-        return ws
-    }
-
-    /// true if a number follows at the scanner position (without consuming it)
-    private static func peekDouble(_ scanner: inout Scanner) -> Bool {
-        let pos = scanner.scanLocation
-        defer { scanner.scanLocation = pos }
-        return scanner.scanDouble() != nil
     }
 
     /// Elliptical arc -> cubic Bezier approximation (SVG semantics).
@@ -339,20 +317,20 @@ enum RezVectors {
     static let Gauge = RezVector(paths: ["M4 16a8 8 0 1 1 16 0", "M12 16l4-5"], strokeWidth: 1.5, filled: false)
     static let Down = RezVector(paths: ["M12 4v15M6 13l6 6 6-6"], strokeWidth: 1.5, filled: false)
     static let Up = RezVector(paths: ["M12 20V5M6 11l6-6 6 6"], strokeWidth: 1.5, filled: false)
-    static let Database = RezVector(paths: ["M12 6m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0", "M5 6v12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"], strokeWidth: 1.5, filled: false)
-    static let Gear = RezVector(paths: ["M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0", "M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"], strokeWidth: 1.4, filled: false)
-    static let Route = RezVector(paths: ["M6 18m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0", "M18 18m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0", "M12 6m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0", "M7.5 16l3.5-7.5M16.5 16L13 8.5M8.5 18h7"], strokeWidth: 1.5, filled: false)
+    static let Database = RezVector(paths: ["M5.0 6.0a7.0 2.5 0 1 0 14.0 0a7.0 2.5 0 1 0 -14.0 0", "M5 6v12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"], strokeWidth: 1.5, filled: false)
+    static let Gear = RezVector(paths: ["M9.0 12.0a3.0 3.0 0 1 0 6.0 0a3.0 3.0 0 1 0 -6.0 0", "M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"], strokeWidth: 1.4, filled: false)
+    static let Route = RezVector(paths: ["M3.5 18.0a2.5 2.5 0 1 0 5.0 0a2.5 2.5 0 1 0 -5.0 0", "M15.5 18.0a2.5 2.5 0 1 0 5.0 0a2.5 2.5 0 1 0 -5.0 0", "M9.5 6.0a2.5 2.5 0 1 0 5.0 0a2.5 2.5 0 1 0 -5.0 0", "M7.5 16l3.5-7.5M16.5 16L13 8.5M8.5 18h7"], strokeWidth: 1.5, filled: false)
     static let Device = RezVector(paths: ["M9 2h6a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"], strokeWidth: 1.7, filled: false)
     static let Diamond = RezVector(paths: ["M12 2l10 10-10 10L2 12z"], strokeWidth: 1.5, filled: true)
-    static let Pin = RezVector(paths: ["M12 22s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z", "M12 10m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0"], strokeWidth: 1.7, filled: false)
-    static let Globe = RezVector(paths: ["M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0", "M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"], strokeWidth: 1.7, filled: false)
+    static let Pin = RezVector(paths: ["M12 22s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z", "M9.5 10.0a2.5 2.5 0 1 0 5.0 0a2.5 2.5 0 1 0 -5.0 0"], strokeWidth: 1.7, filled: false)
+    static let Globe = RezVector(paths: ["M3.0 12.0a9.0 9.0 0 1 0 18.0 0a9.0 9.0 0 1 0 -18.0 0", "M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"], strokeWidth: 1.7, filled: false)
     static let Import = RezVector(paths: ["M12 4v11M7 10l5 5 5-5M5 20h14"], strokeWidth: 1.6, filled: false)
     static let Chevron = RezVector(paths: ["M9 6l6 6-6 6"], strokeWidth: 1.8, filled: false)
     static let Bars = RezVector(paths: ["M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"], strokeWidth: 1.8, filled: false)
     static let Home = RezVector(paths: ["M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"], strokeWidth: 1.5, filled: true)
     static let Routes = RezVector(paths: ["M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"], strokeWidth: 1.5, filled: false)
     static let Activity = RezVector(paths: ["M5 20V12M10 20V6M15 20v-9M20 20V9"], strokeWidth: 1.5, filled: false)
-    static let Settings = RezVector(paths: ["M12 12m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0", "M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"], strokeWidth: 1.5, filled: false)
+    static let Settings = RezVector(paths: ["M9.0 12.0a3.0 3.0 0 1 0 6.0 0a3.0 3.0 0 1 0 -6.0 0", "M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"], strokeWidth: 1.5, filled: false)
     static let File = RezVector(paths: ["M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z", "M14 3v5h5"], strokeWidth: 1.7, filled: false)
     static let Qr = RezVector(paths: ["M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z", "M14 14h2v2h-2zM18 14h2M14 18v2M18 18h2v2"], strokeWidth: 1.6, filled: false)
     static let Link = RezVector(paths: ["M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1", "M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"], strokeWidth: 1.7, filled: false)
@@ -360,11 +338,11 @@ enum RezVectors {
     static let Refresh = RezVector(paths: ["M20 11a8 8 0 0 0-14.9-3.5", "M4 4v4h4", "M4 13a8 8 0 0 0 14.9 3.5", "M20 20v-4h-4"], strokeWidth: 1.7, filled: false)
     static let Edit = RezVector(paths: ["M4 20h4l10-10-4-4L4 16z", "M13.5 6.5l4 4"], strokeWidth: 1.6, filled: false)
     static let Trash = RezVector(paths: ["M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"], strokeWidth: 1.6, filled: false)
-    static let Close = RezVector(paths: ["M18 6L6 18M6 6l12 12"], strokeWidth: 2.0, filled: false)
+    static let Close = RezVector(paths: ["M18 6L6 18M6 6l12 12"], strokeWidth: 2, filled: false)
     static let Check = RezVector(paths: ["M5 12l5 5 9-10"], strokeWidth: 2.2, filled: false)
     static let Shield = RezVector(paths: ["M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6z"], strokeWidth: 1.7, filled: false)
     static let Log = RezVector(paths: ["M5 4h14v16H5z", "M8 9h8M8 13h8M8 17h5"], strokeWidth: 1.6, filled: false)
-    static let Info = RezVector(paths: ["M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0", "M12 11v6M12 7.5v.5"], strokeWidth: 1.7, filled: false)
+    static let Info = RezVector(paths: ["M3.0 12.0a9.0 9.0 0 1 0 18.0 0a9.0 9.0 0 1 0 -18.0 0", "M12 11v6M12 7.5v.5"], strokeWidth: 1.7, filled: false)
     static let Bolt = RezVector(paths: ["M13 2L4 14h7l-1 8 9-12h-7z"], strokeWidth: 1.6, filled: false)
     static let ListIcon = RezVector(paths: ["M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"], strokeWidth: 1.8, filled: false)
 }

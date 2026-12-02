@@ -96,7 +96,8 @@ struct MapUniforms {
 
 // demoP(): uMap.x = demo units per target pixel, uMap.y = demo y of the target's top row
 static inline float2 demoP(float2 fragCoord, constant MapUniforms &u) {
-    return float2(fragCoord.x * u.map.x, (u.res.y - fragCoord.y) * u.map.x + u.map.y);
+    // Metal fragment coordinates are top-down (GL's were bottom-up)
+    return float2(fragCoord.x * u.map.x, fragCoord.y * u.map.x + u.map.y);
 }
 
 // full screen pass at depth 1 (behind everything drawn so far)
@@ -181,7 +182,7 @@ fragment float4 skyFragment(FullVaryings in [[stage_in]],
     constexpr sampler sRepeat(mag_filter::linear, min_filter::linear, address::repeat);
     constant MapUniforms &m = u.map;
     float2 uv = in.position.xy / m.res;
-    float2 q = float2(uv.x, 1.0 - uv.y);
+    float2 q = uv; // already top-down in Metal
     float tt = length(float2((q.x - 0.5) / 0.6, (q.y - 0.3) / 0.3));
     float3 c0 = float3(0.031, 0.165, 0.345), c1 = float3(0.020, 0.102, 0.227);
     float3 c2 = float3(0.012, 0.051, 0.125), c3 = float3(0.004, 0.024, 0.059);
@@ -351,7 +352,7 @@ fragment float4 lakeFragment(RectVaryings in [[stage_in]],
             float fi = float(i);
             float w = exp(-fi * 0.45);
             float2 sp = rp - float2(0.0, fi * (0.35 + d * 0.012));
-            r += reflTex.sample(sClamp, float2(sp.x / 390.0, 1.0 - (sp.y - u.scr.x) / u.scr.y)).xyz * w;
+            r += reflTex.sample(sClamp, float2(sp.x / 390.0, (sp.y - u.scr.x) / u.scr.y)).xyz * w;
             ws += w;
         }
         r /= ws;
