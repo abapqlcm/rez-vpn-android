@@ -212,6 +212,8 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
     private var routeLon1 = Double.greatestFiniteMagnitude
     private var routeBuilt = false
     private var underBackground = true
+    /// earth textures loaded (background queue), see setup()
+    private var texturesReady = false
     private var hasServer = false
     private var arcPoints: [Float] = []
     private var tehranLocal = SIMD3<Float>(0, 0, 0)
@@ -424,23 +426,37 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
            normals from NASA/GEBCO elevation data, NASA Black Marble city
            lights.  ETC2 compressed KTX (8K day map) when the GPU takes it,
            4K JPEG / PNG otherwise (iOS Simulator has no ETC2 support). */
-        let extraSkip = low ? 1 : 0
-        texDay = Ktx.load(name: "rez_day_8k", device: dev, skipLevels: extraSkip)
-        NSLog("REZDBG device=\(dev.name) ktxDay=\(texDay != nil)")
-        if texDay == nil {
-            texDay = loadTexture(name: "rez_day_4k", fallback: SIMD4(0x5a / 255, 0x2a / 255, 0x0b / 255, 1))
+        texDay = solidTexture(SIMD4(0, 0, 0, 1))
+        texNight = texDay
+        texNormal = solidTexture(SIMD4(0.5, 0.5, 1, 1))
+        texMask = texDay
+        texturesReady = false
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            var day: MTLTexture?, night: MTLTexture?, normal: MTLTexture?, mask: MTLTexture?
+            let extraSkip = low ? 1 : 0
+            day = Ktx.load(name: "rez_day_8k", device: dev, skipLevels: extraSkip)
+            NSLog("REZDBG device=\(dev.name) ktxDay=\(day != nil)")
+            if day == nil {
+                day = self.loadTexture(name: "rez_day_4k", fallback: SIMD4(0x5a / 255, 0x2a / 255, 0x0b / 255, 1))
+            }
+            night = Ktx.load(name: "rez_lights_4k", device: dev, skipLevels: extraSkip)
+            if night == nil {
+                night = self.loadTexture(name: "rez_lights_4k", fallback: SIMD4(0, 0, 0, 1))
+            }
+            normal = Ktx.load(name: "rez_normal_4k", device: dev, skipLevels: extraSkip)
+            if normal == nil {
+                normal = self.loadTexture(name: "rez_normal_4k", fallback: SIMD4(0.5, 0.5, 1, 1))
+            }
+            let relief: Float = normal != nil ? 1 : 0
+            if normal == nil { normal = self.solidTexture(SIMD4(0.5, 0.5, 1, 1)) }
+            mask = self.loadTexture(name: "rez_mask_2k", fallback: SIMD4(0, 0, 0, 1))
+            DispatchQueue.main.async {
+                self.texDay = day; self.texNight = night; self.texNormal = normal; self.texMask = mask
+                self.reliefOn = relief
+                self.texturesReady = true
+            }
         }
-        texNight = Ktx.load(name: "rez_lights_4k", device: dev, skipLevels: extraSkip)
-        if texNight == nil {
-            texNight = loadTexture(name: "rez_lights_4k", fallback: SIMD4(0, 0, 0, 1))
-        }
-        texNormal = Ktx.load(name: "rez_normal_4k", device: dev, skipLevels: extraSkip)
-        if texNormal == nil {
-            texNormal = loadTexture(name: "rez_normal_4k", fallback: SIMD4(0.5, 0.5, 1, 1))
-        }
-        reliefOn = texNormal != nil ? 1 : 0
-        if texNormal == nil { texNormal = solidTexture(SIMD4(0.5, 0.5, 1, 1)) }
-        texMask = loadTexture(name: "rez_mask_2k", fallback: SIMD4(0, 0, 0, 1))
         gradNode = gradientTexture(stops: [0, 0.12, 0.35, 1],
                                    colors: [[240, 252, 255, 255], [140, 230, 255, 255], [60, 180, 255, 89], [40, 140, 255, 0]])
         gradCore = gradientTexture(stops: [0, 0.06, 0.2, 0.5, 1],
@@ -523,6 +539,15 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
         guard let commandBuffer = commandQueue.makeCommandBuffer(),
               let drawable = mtkView.currentDrawable,
               let rp = mtkView.currentRenderPassDescriptor else { return }
+        // earth maps still decoding off the main thread: clear frame, UI already shows
+        if !texturesReady {
+            rp.colorAttachments[0].loadAction = .clear
+            rp.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+            if let enc = commandBuffer.makeRenderCommandEncoder(descriptor: rp) { enc.endEncoding() }
+            commandBuffer.present(drawable)
+            commandBuffer.commit()
+            return
+        }
         let c = GlobeClock.self
         let dt = advanceClock()
         let t = c.t
