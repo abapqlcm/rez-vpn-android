@@ -289,6 +289,7 @@ final class AuroraScene {
     private func ss(_ x: Float) -> Float { x * x * (3 - 2 * x) }
 
     /// layout of the 2D layers from the globe slot; flare from the projection
+    private var dbgN = 0
     func layout(surfaceW: Int, surfaceH: Int, slotTop: Float, slotH: Float, viewProj: float4x4) {
         if surfaceW != sw || surfaceH != sh { releaseTargets() }
         sw = surfaceW
@@ -301,6 +302,10 @@ final class AuroraScene {
         let w = abs(c.w) < 1e-5 ? 1 : c.w
         let nx = c.x / w, ny = c.y / w
         fp = SIMD2<Float>((nx * 0.5 + 0.5) * 390, (1 - (ny * 0.5 + 0.5)) * hs + yOff)
+        dbgN += 1
+        if dbgN % 120 == 1 {
+            NSLog("REZDBG scene sw=\(sw) sh=\(sh) u=\(u) yOff=\(yOff) hs=\(hs) yw=\(yw) fp=\(fp) sky=\(sky) land=\(land) ring=\(ring) slotTop=\(slotTop) slotH=\(slotH) mtn=\(texMtn != nil) moon=\(texMoon != nil)")
+        }
     }
 
     private func ensureTargets() {
@@ -593,13 +598,9 @@ final class AuroraScene {
                 px[i * 4 + 2] = UInt8(min(255, Int(px[i * 4 + 2]) * 255 / a))
             }
         }
-        // CG draws with the origin at the bottom: flip rows so v = 0 is the top
-        var flipped = [UInt8](repeating: 0, count: w * h * 4)
-        for y in 0..<h {
-            let srcRow = (h - 1 - y) * w * 4
-            let dstRow = y * w * 4
-            flipped.replaceSubrange(dstRow..<(dstRow + w * 4), with: px[srcRow..<(srcRow + w * 4)])
-        }
+        // a CGBitmapContext's memory starts with the image's top row, like
+        // GLUtils.texImage2D (v = 0 is the top): no flip
+        let flipped = px
         let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: w, height: h, mipmapped: true)
         desc.usage = [.shaderRead]
         desc.storageMode = .private

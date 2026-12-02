@@ -338,24 +338,27 @@ private struct RouteCard: View {
                         .overlay(RoundedRectangle(cornerRadius: 12).stroke(RezColors.tealAlpha(0.55), lineWidth: 1))
                         .clipShape(RoundedRectangle(cornerRadius: 12))
 
-                        GeometryReader { geo in
-                            let w = geo.size.width
-                            ZStack(alignment: .top) {
-                                // dashed line at y = 14
+                        // Box(weight 1): dashed Canvas (height 30, padding 18) under a SpaceBetween Row
+                        ZStack(alignment: .top) {
+                            GeometryReader { geo in
                                 Path { path in
                                     path.move(to: CGPoint(x: 18, y: 14))
-                                    path.addLine(to: CGPoint(x: w - 18, y: 14))
+                                    path.addLine(to: CGPoint(x: geo.size.width - 18, y: 14))
                                 }
                                 .stroke(RezColors.cyanAlpha(0.4), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                                HStack(spacing: 0) {
-                                    ChainNode(vector: RezVectors.Device, label: "Device", lit: lit >= 1)
-                                    ChainNode(vector: RezVectors.Diamond, label: "\(p.protocolLabel)\nTransport", lit: lit >= 2)
-                                    ChainNode(vector: RezVectors.Pin, label: "\(p.location?.city ?? "Server")\nEndpoint", lit: lit >= 3)
-                                    ChainNode(vector: RezVectors.Globe, label: "Internet\nExit", lit: lit >= 4)
-                                }
+                            }
+                            .frame(height: 30)
+                            HStack(alignment: .top, spacing: 0) {
+                                ChainNode(vector: RezVectors.Device, label: "Device", lit: lit >= 1)
+                                Spacer(minLength: 0)
+                                ChainNode(vector: RezVectors.Diamond, label: "\(p.protocolLabel)\nTransport", lit: lit >= 2)
+                                Spacer(minLength: 0)
+                                ChainNode(vector: RezVectors.Pin, label: "\(p.location?.city ?? "Server")\nEndpoint", lit: lit >= 3)
+                                Spacer(minLength: 0)
+                                ChainNode(vector: RezVectors.Globe, label: "Internet\nExit", lit: lit >= 4)
                             }
                         }
-                        .frame(height: 30)
+                        .frame(maxWidth: .infinity)
                     }
                     .padding(.horizontal, 10)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -391,12 +394,16 @@ private struct ChainNode: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
+                if lit {
+                    // drawBehind before clip(): the glow (r = 0.85 * 28) spills outside the node
+                    Circle()
+                        .fill(RadialGradient(colors: [RezColors.tealAlpha(0.45), .clear], center: .center, startRadius: 0, endRadius: 23.8))
+                        .frame(width: 47.6, height: 47.6)
+                        .allowsHitTesting(false)
+                }
                 Circle()
                     .fill(RezColors.argb(0xFF, 0x07, 0x1A, 0x30))
-                if lit {
-                    Circle()
-                        .fill(RadialGradient(colors: [RezColors.tealAlpha(0.45), .clear], center: .center, startRadius: 0, endRadius: 12))
-                }
+                    .frame(width: 28, height: 28)
                 Circle().stroke(lit ? RezColors.teal : RezColors.cyanAlpha(0.5), lineWidth: 1)
                 RezIcon(vector: vector, tint: RezColors.cyan, size: 12)
             }
@@ -405,6 +412,8 @@ private struct ChainNode: View {
                 .rez(7.5, .regular, RezColors.muted)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
+                .lineSpacing(0)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(width: 52)
                 .padding(.top, 4)
         }
