@@ -394,20 +394,20 @@ private struct ChainNode: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                if lit {
-                    // drawBehind before clip(): the glow (r = 0.85 * 28) spills outside the node
-                    Circle()
-                        .fill(RadialGradient(colors: [RezColors.tealAlpha(0.45), .clear], center: .center, startRadius: 0, endRadius: 23.8))
-                        .frame(width: 47.6, height: 47.6)
-                        .allowsHitTesting(false)
-                }
                 Circle()
                     .fill(RezColors.argb(0xFF, 0x07, 0x1A, 0x30))
-                    .frame(width: 28, height: 28)
                 Circle().stroke(lit ? RezColors.teal : RezColors.cyanAlpha(0.5), lineWidth: 1)
                 RezIcon(vector: vector, tint: RezColors.cyan, size: 12)
             }
             .frame(width: 28, height: 28)
+            // drawBehind before clip(): the glow (r = 0.85 * 28) spills outside the node, no layout size
+            .background(
+                Circle()
+                    .fill(RadialGradient(colors: [RezColors.tealAlpha(0.45), .clear], center: .center, startRadius: 0, endRadius: 23.8))
+                    .frame(width: 47.6, height: 47.6)
+                    .opacity(lit ? 1 : 0)
+                    .allowsHitTesting(false)
+            )
             Text(label)
                 .rez(7.5, .regular, RezColors.muted)
                 .multilineTextAlignment(.center)

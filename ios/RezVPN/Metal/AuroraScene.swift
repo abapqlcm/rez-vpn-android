@@ -253,6 +253,7 @@ final class AuroraScene {
                 ringBase[i] = GlMath.matFromEulerXYZ(ringP[i][2], 0, ringP[i][3])
             }
         }
+        NSLog("REZDBG scene pipes mtn=\(pMtn != nil) lake=\(pLake != nil) flare=\(pFlare != nil) sky=\(pSky != nil)")
         texMoon = Self.loadRgbTexture(device: device, name: "moon_512.jpg")
         texMtn = Self.loadStraightRgbaTexture(device: device, name: "mountains_1024.png")
     }
@@ -427,6 +428,8 @@ final class AuroraScene {
 
     /// sun flare (additive) and the lake (mixed over the frame), on top
     func drawOver(encoder: MTLRenderCommandEncoder, width: Int, height: Int) {
+        // the demo-unit quads run clockwise (y down): never cull them
+        encoder.setCullMode(.none)
         encoder.setDepthStencilState(dpthOff)
         if sky > 0 {
             var fu = FlareUniforms(rect: rectUniforms(x0: fp.x - 260, y0: fp.y - 160,
@@ -498,6 +501,8 @@ final class AuroraScene {
     }
 
     private func drawSky(encoder: MTLRenderCommandEncoder, width: Int, height: Int, under: Bool = false) {
+        // the demo-unit quads run clockwise (y down): never cull them
+        encoder.setCullMode(.none)
         guard let statTex = stat?.texture, let aurTex = aur?.texture else { return }
         encoder.setRenderPipelineState(under ? pSkyUnder : pSky)
         encoder.setDepthStencilState(dpthOff)
@@ -516,6 +521,8 @@ final class AuroraScene {
     }
 
     private func drawMountains(encoder: MTLRenderCommandEncoder, width: Int, height: Int, under: Bool = false) {
+        // the demo-unit quads run clockwise (y down): never cull them
+        encoder.setCullMode(.none)
         guard let tex = texMtn else { return }
         encoder.setRenderPipelineState(under ? pMtnUnder : pMtn)
         encoder.setDepthStencilState(dpthOff)
