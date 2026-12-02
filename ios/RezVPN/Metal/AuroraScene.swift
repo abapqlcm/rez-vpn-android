@@ -37,7 +37,7 @@ final class Fbo {
     init?(device: MTLDevice, width w: Int, height h: Int, depth makeDepth: Bool) {
         width = max(1, w)
         height = max(1, h)
-        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm,
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm,
                                                             width: width, height: height,
                                                             mipmapped: false)
         desc.usage = [.renderTarget, .shaderRead]
@@ -170,25 +170,28 @@ final class AuroraScene {
             let d = MTLRenderPipelineDescriptor()
             d.vertexFunction = library.makeFunction(name: vs)
             d.fragmentFunction = library.makeFunction(name: fs)
-            d.colorAttachments[0].pixelFormat = .rgba8Unorm
+            d.colorAttachments[0].pixelFormat = .bgra8Unorm   // same as the MTKView drawable
             if depth { d.depthAttachmentPixelFormat = .depth32Float }
             blend(d.colorAttachments[0]!)
             return try device.makeRenderPipelineState(descriptor: d)
         }
         // blending presets of the Kotlin draw order
         func additive(_ a: MTLRenderPipelineColorAttachmentDescriptor) {
+            a.isBlendingEnabled = true
             a.sourceRGBBlendFactor = .sourceAlpha
             a.destinationRGBBlendFactor = .one          // (SRC_ALPHA, ONE)
             a.sourceAlphaBlendFactor = .zero
             a.destinationAlphaBlendFactor = .one
         }
         func premulOver(_ a: MTLRenderPipelineColorAttachmentDescriptor) {
+            a.isBlendingEnabled = true
             a.sourceRGBBlendFactor = .one
             a.destinationRGBBlendFactor = .oneMinusSourceAlpha   // (ONE, ONE_MINUS_SRC_ALPHA)
             a.sourceAlphaBlendFactor = .zero
             a.destinationAlphaBlendFactor = .one
         }
         func dstAlphaUnder(_ a: MTLRenderPipelineColorAttachmentDescriptor) {
+            a.isBlendingEnabled = true
             a.sourceRGBBlendFactor = .oneMinusDestinationAlpha
             a.destinationRGBBlendFactor = .one          // (ONE_MINUS_DST_ALPHA, ONE)
             a.sourceAlphaBlendFactor = .zero
@@ -196,12 +199,14 @@ final class AuroraScene {
         }
         func opaque(_ a: MTLRenderPipelineColorAttachmentDescriptor) {}
         func additiveRGBKeepA(_ a: MTLRenderPipelineColorAttachmentDescriptor) {
+            a.isBlendingEnabled = true
             a.sourceRGBBlendFactor = .one
             a.destinationRGBBlendFactor = .one          // (ONE, ONE) rgb
             a.sourceAlphaBlendFactor = .zero
             a.destinationAlphaBlendFactor = .one        // dst alpha untouched
         }
         func srcAlphaOver(_ a: MTLRenderPipelineColorAttachmentDescriptor) {
+            a.isBlendingEnabled = true
             a.sourceRGBBlendFactor = .sourceAlpha
             a.destinationRGBBlendFactor = .oneMinusSourceAlpha
             a.sourceAlphaBlendFactor = .zero
@@ -210,12 +215,12 @@ final class AuroraScene {
         do {
             pNeb = try pipe("fullVertex", "nebulaFragment", blend: opaque)
             pAur = try pipe("fullVertex", "auroraFragment", blend: opaque)
-            pSky = try pipe("fullVertex", "skyFragment", blend: opaque)
-            pMtn = try pipe("rectVertex", "mountainsFragment", blend: premulOver)
-            pMtnUnder = try pipe("rectVertex", "mountainsFragment", blend: dstAlphaUnder)
-            pSkyUnder = try pipe("fullVertex", "skyFragment", blend: dstAlphaUnder)
-            pFlare = try pipe("rectVertex", "flareFragment", blend: additiveRGBKeepA)
-            pLake = try pipe("rectVertex", "lakeFragment", blend: srcAlphaOver)
+            pSky = try pipe("fullVertex", "skyFragment", blend: opaque, depth: true)
+            pMtn = try pipe("rectVertex", "mountainsFragment", blend: premulOver, depth: true)
+            pMtnUnder = try pipe("rectVertex", "mountainsFragment", blend: dstAlphaUnder, depth: true)
+            pSkyUnder = try pipe("fullVertex", "skyFragment", blend: dstAlphaUnder, depth: true)
+            pFlare = try pipe("rectVertex", "flareFragment", blend: additiveRGBKeepA, depth: true)
+            pLake = try pipe("rectVertex", "lakeFragment", blend: srcAlphaOver, depth: true)
             if !lowPower {
                 pRing = try pipe("ringAurVertex", "ringAurFragment", blend: additiveRGBKeepA, depth: true)
             }

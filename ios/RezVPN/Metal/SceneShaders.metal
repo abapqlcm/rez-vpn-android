@@ -277,7 +277,7 @@ struct MtnUniforms {
 };
 
 fragment float4 mountainsFragment(RectVaryings in [[stage_in]],
-                                  constant MtnUniforms &u [[buffer(0)]],
+                                  constant MtnUniforms &u [[buffer(1)]],
                                   texture2d<float> mtnTex [[texture(0)]]) {
     constexpr sampler sClamp(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
     float2 p = demoP(in.position.xy, u.rect.map);
@@ -309,7 +309,7 @@ struct FlareUniforms {
 };
 
 fragment float4 flareFragment(RectVaryings in [[stage_in]],
-                              constant FlareUniforms &u [[buffer(0)]]) {
+                              constant FlareUniforms &u [[buffer(1)]]) {
     float2 p = demoP(in.position.xy, u.rect.map);
     float2 d = p - u.fp;
     float r = length(d);
@@ -333,7 +333,7 @@ struct LakeUniforms {
 };
 
 fragment float4 lakeFragment(RectVaryings in [[stage_in]],
-                             constant LakeUniforms &u [[buffer(0)]],
+                             constant LakeUniforms &u [[buffer(1)]],
                              texture2d<float> reflTex [[texture(0)]]) {
     constexpr sampler sClamp(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
     float2 p = demoP(in.position.xy, u.rect.map);

@@ -426,6 +426,7 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
            4K JPEG / PNG otherwise (iOS Simulator has no ETC2 support). */
         let extraSkip = low ? 1 : 0
         texDay = Ktx.load(name: "rez_day_8k", device: dev, skipLevels: extraSkip)
+        NSLog("REZDBG device=\(dev.name) ktxDay=\(texDay != nil)")
         if texDay == nil {
             texDay = loadTexture(name: "rez_day_4k", fallback: SIMD4(0x5a / 255, 0x2a / 255, 0x0b / 255, 1))
         }
@@ -1269,10 +1270,19 @@ final class GlobeRenderer: NSObject, MTKViewDelegate {
             .textureUsage: MTLTextureUsage.shaderRead.rawValue,
             .textureStorageMode: MTLStorageMode.private.rawValue,
         ]
-        if let tex = try? loader.newTexture(name: name, scaleFactor: 1, bundle: Bundle.main, options: opts) {
-            return tex
+        // bundled loose files (not an asset catalog): look the file up by URL
+        for ext in ["jpg", "png", "jpeg"] {
+            guard let url = Bundle.main.url(forResource: name, withExtension: ext)
+                ?? Bundle.main.url(forResource: name, withExtension: ext, subdirectory: "Earth") else { continue }
+            do {
+                let tex = try loader.newTexture(URL: url, options: opts)
+                NSLog("REZDBG texture \(name).\(ext) ok \(tex.width)x\(tex.height)")
+                return tex
+            } catch {
+                NSLog("REZDBG texture \(name).\(ext) failed: \(error)")
+            }
         }
-        NSLog("\(Self.tag): texture \(name) missing, using fallback")
+        NSLog("REZDBG texture \(name) missing, using fallback")
         return solidTexture(fallback)
     }
 
