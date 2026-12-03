@@ -41,7 +41,9 @@ data class Subscription(
     val updatedAt: String?,
     val profileUuids: List<String>,
     /** message of the last failed update, null after a success */
-    val lastError: String?
+    val lastError: String?,
+    /** data / time usage from the last update, null when the server sends none */
+    val usage: SubUsage? = null
 )
 
 /**
@@ -206,7 +208,8 @@ object Subscriptions {
         deleteProfiles(removable)
         val kept = gone.filter { it == active }
         val name = set.name?.takeIf { it.isNotBlank() } ?: sub.name
-        val done = sub.copy(name = name, updatedAt = isoNow(), profileUuids = uuids + kept, lastError = null)
+        val usage = SubUsage.merge(sub.usage, set.usage, System.currentTimeMillis() / 1000)
+        val done = sub.copy(name = name, updatedAt = isoNow(), profileUuids = uuids + kept, lastError = null, usage = usage)
         save(replace(done))
         return Result.Ok(done, added, updated, removable.size, skipped)
     }
@@ -273,7 +276,8 @@ object Subscriptions {
                     o.getString("id"), o.optString("name", "Subscription"), o.getString("url"),
                     if (o.isNull("updated")) null else o.optString("updated").ifEmpty { null },
                     (0 until ids.length()).map { ids.getString(it) },
-                    if (o.isNull("error")) null else o.optString("error").ifEmpty { null }
+                    if (o.isNull("error")) null else o.optString("error").ifEmpty { null },
+                    SubUsage.fromJson(o.optJSONObject("usage"))
                 )
             }
         } catch (e: JSONException) {
@@ -292,6 +296,7 @@ object Subscriptions {
                     .put("updated", s.updatedAt ?: JSONObject.NULL)
                     .put("profiles", JSONArray(s.profileUuids))
                     .put("error", s.lastError ?: JSONObject.NULL)
+                    .put("usage", s.usage?.toJson() ?: JSONObject.NULL)
             )
         }
         app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply()

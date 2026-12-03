@@ -634,7 +634,7 @@ public class CharonVpnService extends VpnService implements Runnable, VpnStateSe
 	}
 
 	/**
-	 * REZ VPN: "↓ 1.24 MB/s   ↑ 0.31 MB/s" (1 MB = 1024 * 1024 bytes, like the app)
+	 * REZ VPN: "↓ 512 KB/s   ↑ 1.4 MB/s" (KB/s up to 999 KB/s, then MB/s; 1 KB = 1024 bytes)
 	 */
 	private String formatSpeed()
 	{
@@ -643,9 +643,7 @@ public class CharonVpnService extends VpnService implements Runnable, VpnStateSe
 
 	static String formatSpeed(double rxBytesPerSec, double txBytesPerSec)
 	{
-		return String.format(Locale.US, "\u2193 %.2f MB/s   \u2191 %.2f MB/s",
-							 Math.max(0, rxBytesPerSec) / (1024.0 * 1024.0),
-							 Math.max(0, txBytesPerSec) / (1024.0 * 1024.0));
+		return org.strongswan.android.rez.data.SpeedFormat.both(rxBytesPerSec, txBytesPerSec);
 	}
 
 	/**

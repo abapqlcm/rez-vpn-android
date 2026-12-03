@@ -276,6 +276,7 @@ private fun SubscriptionHeader(sub: Subscription, busy: Boolean, count: Int, onU
                 }
             }
         }
+        sub.usage?.let { UsageRings(it, sub.updatedAt) }
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             SmallButton("Delete", RezIcons.Trash, onDelete, enabled = !busy)
             Spacer(Modifier.width(8.dp))

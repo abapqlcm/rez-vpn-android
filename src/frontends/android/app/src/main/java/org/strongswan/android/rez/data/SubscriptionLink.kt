@@ -38,7 +38,13 @@ object SubscriptionLink {
     const val MSG_TOO_MANY = "Too many requests, try again in 30 s"
     private const val MAX_BODY = 2 * 1024 * 1024
 
-    class Response(val code: Int, val contentType: String?, val body: String, val retryAfter: String? = null)
+    class Response(
+        val code: Int, val contentType: String?, val body: String, val retryAfter: String? = null,
+        /** `Subscription-Userinfo` and `X-Subscription-Period` header values */
+        val userinfo: String? = null, val period: String? = null
+    ) {
+        fun usage(): SubUsage? = SubUsage.parse(userinfo, period)
+    }
 
     fun interface Http {
         @Throws(IOException::class)
@@ -46,7 +52,7 @@ object SubscriptionLink {
     }
 
     /** profile JSON (the .sswan file) and the password from the page, if any */
-    class Loaded(val profile: String, val password: String?, val profileUrl: String)
+    class Loaded(val profile: String, val password: String?, val profileUrl: String, val usage: SubUsage? = null)
 
     private val SUB_PATH = Regex("^(.*/s/[A-Za-z0-9_\\-.~%]+)/?$")
 
@@ -128,21 +134,25 @@ object SubscriptionLink {
         if (profileUrl != null) {
             /* panel link: the page only for the password (best effort) */
             var password: String? = null
+            var pageUsage: SubUsage? = null
             try {
                 val page = http.get(url)
                 if (page.code in 200..299 && isHtml(page.contentType, page.body)) {
                     password = findPassword(page.body)
+                    pageUsage = page.usage()
                 }
             } catch (e: IOException) {
                 /* the profile below decides */
             }
-            return Loaded(fetchProfile(profileUrl, http), password, profileUrl)
+            val profile = fetchProfileResponse(profileUrl, http)
+            return Loaded(profile.body, password, profileUrl, profile.usage() ?: pageUsage)
         }
         val r = http.get(url)
         errorForStatus(r.code, r.retryAfter)?.let { throw SubscriptionException(it) }
-        if (!isHtml(r.contentType, r.body)) return Loaded(r.body, null, url)
+        if (!isHtml(r.contentType, r.body)) return Loaded(r.body, null, url, r.usage())
         val link = findSswanLink(r.body, url) ?: throw SubscriptionException(MSG_WEB_PAGE)
-        return Loaded(fetchProfile(link, http), findPassword(r.body), link)
+        val profile = fetchProfileResponse(link, http)
+        return Loaded(profile.body, findPassword(r.body), link, profile.usage() ?: r.usage())
     }
 
     /* ------------------------------------------------------------------ */
@@ -151,7 +161,7 @@ object SubscriptionLink {
     const val MSG_EMPTY = "The subscription has no profiles"
 
     /** profiles of a subscription: JSON texts of .sswan profiles */
-    class LoadedSet(val profiles: List<String>, val password: String?, val sourceUrl: String, val name: String?)
+    class LoadedSet(val profiles: List<String>, val password: String?, val sourceUrl: String, val name: String?, val usage: SubUsage? = null)
 
     /** a parsed multi-profile document */
     class ProfileList(val profiles: List<String>, val password: String?, val name: String?)
@@ -221,27 +231,28 @@ object SubscriptionLink {
                     if (list != null) {
                         if (list.profiles.isEmpty()) throw SubscriptionException(MSG_EMPTY)
                         val password = list.password ?: pagePassword(url, http)
-                        return LoadedSet(list.profiles, password, listUrl, list.name)
+                        return LoadedSet(list.profiles, password, listUrl, list.name, r.usage())
                     }
                 }
             }
             val single = load(url, http)
-            return LoadedSet(listOf(single.profile), single.password, single.profileUrl, null)
+            return LoadedSet(listOf(single.profile), single.password, single.profileUrl, null, single.usage)
         }
         val r = http.get(url)
         errorForStatus(r.code, r.retryAfter)?.let { throw SubscriptionException(it) }
-        if (!isHtml(r.contentType, r.body)) return loadedSet(r.body, null, url)
+        if (!isHtml(r.contentType, r.body)) return loadedSet(r.body, null, url, r.usage())
         val link = findSswanLink(r.body, url) ?: throw SubscriptionException(MSG_WEB_PAGE)
-        return loadedSet(fetchProfile(link, http), findPassword(r.body), link)
+        val profile = fetchProfileResponse(link, http)
+        return loadedSet(profile.body, findPassword(r.body), link, profile.usage() ?: r.usage())
     }
 
-    private fun loadedSet(body: String, password: String?, url: String): LoadedSet {
+    private fun loadedSet(body: String, password: String?, url: String, usage: SubUsage? = null): LoadedSet {
         val list = parseProfileList(body)
         if (list != null) {
             if (list.profiles.isEmpty()) throw SubscriptionException(MSG_EMPTY)
-            return LoadedSet(list.profiles, list.password ?: password, url, list.name)
+            return LoadedSet(list.profiles, list.password ?: password, url, list.name, usage)
         }
-        return LoadedSet(listOf(body), password, url, null)
+        return LoadedSet(listOf(body), password, url, null, usage)
     }
 
     private fun pagePassword(url: String, http: Http): String? = try {
@@ -251,11 +262,11 @@ object SubscriptionLink {
         null
     }
 
-    private fun fetchProfile(url: String, http: Http): String {
+    private fun fetchProfileResponse(url: String, http: Http): Response {
         val r = http.get(url)
         errorForStatus(r.code, r.retryAfter)?.let { throw SubscriptionException(it) }
         if (isHtml(r.contentType, r.body)) throw SubscriptionException(MSG_WEB_PAGE)
-        return r.body
+        return r
     }
 
     private fun unescape(s: String): String {
@@ -311,7 +322,10 @@ object SubscriptionLink {
                     }
                     val stream: InputStream? = if (code >= 400) c.errorStream else c.inputStream
                     val body = stream?.use { read(it) } ?: ""
-                    return Response(code, c.contentType, body, c.getHeaderField("Retry-After"))
+                    return Response(
+                        code, c.contentType, body, c.getHeaderField("Retry-After"),
+                        c.getHeaderField("Subscription-Userinfo"), c.getHeaderField("X-Subscription-Period")
+                    )
                 } finally {
                     c.disconnect()
                 }
