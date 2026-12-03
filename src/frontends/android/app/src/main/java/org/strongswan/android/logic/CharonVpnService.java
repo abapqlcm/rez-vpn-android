@@ -1346,15 +1346,18 @@ public class CharonVpnService extends VpnService implements Runnable, VpnStateSe
 			mSplitTunneling = splitTunneling != null ? splitTunneling : 0;
 			SelectedAppsHandling appHandling = profile.getSelectedAppsHandling();
 			mSelectedApps = profile.getSelectedAppsSet();
-			/* exclude our own app, otherwise the fetcher is blocked */
+			/* REZ: our own app stays INSIDE the tunnel so subscription updates (and the
+			 * updater) use the VPN while it is connected.  charon's own HTTP fetcher
+			 * (OCSP/CRL) is not blocked by this: SimpleFetcher binds its connections to
+			 * the underlying non-VPN network.  With "only selected apps" our app is
+			 * left out unless the user selected it, as before. */
 			switch (appHandling)
 			{
 				case SELECTED_APPS_DISABLE:
-					appHandling = SelectedAppsHandling.SELECTED_APPS_EXCLUDE;
 					mSelectedApps.clear();
-					/* fall-through */
+					break;
 				case SELECTED_APPS_EXCLUDE:
-					mSelectedApps.add(getPackageName());
+					mSelectedApps.remove(getPackageName());
 					break;
 				case SELECTED_APPS_ONLY:
 					mSelectedApps.remove(getPackageName());

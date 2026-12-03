@@ -34,6 +34,12 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.os.Build;
+
 import androidx.annotation.Keep;
 
 @Keep
@@ -56,7 +62,12 @@ public class SimpleFetcher
 			}
 			future = mExecutor.submit(() -> {
 				URL url = new URL(uri);
-				HttpURLConnection conn = (HttpURLConnection) url.openConnection(Proxy.NO_PROXY);
+				/* REZ: the app itself is routed through the VPN, so charon's fetches
+				 * (OCSP/CRL) go over the underlying network to never wait on the tunnel */
+				Network underlying = underlyingNetwork();
+				HttpURLConnection conn = (HttpURLConnection) (underlying != null
+					? underlying.openConnection(url, Proxy.NO_PROXY)
+					: url.openConnection(Proxy.NO_PROXY));
 				conn.setConnectTimeout(10000);
 				conn.setReadTimeout(10000);
 				conn.setRequestProperty("Connection", "close");
@@ -105,6 +116,46 @@ public class SimpleFetcher
 				mFutures.remove(future);
 			}
 		}
+	}
+
+	/**
+	 * A connected non-VPN network with internet access, or null if none is found.
+	 */
+	private static Network underlyingNetwork()
+	{
+		try
+		{
+			Context context = StrongSwanApplication.getContext();
+			if (context == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M)
+			{
+				return null;
+			}
+			ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+			if (cm == null)
+			{
+				return null;
+			}
+			Network active = cm.getActiveNetwork();
+			NetworkCapabilities ac = active != null ? cm.getNetworkCapabilities(active) : null;
+			if (ac != null && !ac.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
+			{
+				return null; /* no VPN up: the default route is fine */
+			}
+			for (Network n : cm.getAllNetworks())
+			{
+				NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+				if (nc != null && !nc.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+					nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
+				{
+					return n;
+				}
+			}
+		}
+		catch (Exception e)
+		{
+			/* fall back to the default route */
+		}
+		return null;
 	}
 
 	/**
