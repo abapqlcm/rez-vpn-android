@@ -252,6 +252,7 @@ object Updates {
 
 class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
+        if (!BuildConfig.REZ_UPDATES) return Result.success()
         return try {
             val info = Updates.fetchLatest()
             if (Updates.isNewer(info.version) && Updates.lastAnnounced(applicationContext) != info.version) {

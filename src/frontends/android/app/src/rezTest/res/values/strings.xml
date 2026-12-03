@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- REZ VPN: launcher/app label of the side-by-side test build (rezTest) -->
+<resources>
+    <string name="app_name">REZ VPN Test</string>
+    <string name="main_activity_name">REZ VPN Test</string>
+</resources>

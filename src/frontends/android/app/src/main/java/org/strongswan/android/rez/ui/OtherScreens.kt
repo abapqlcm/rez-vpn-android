@@ -394,12 +394,16 @@ fun SettingsScreen(lowPower: Boolean, onLowPower: (Boolean) -> Unit) {
         item {
             SettingsGroup("App") {
                 SettingsRow(RezIcons.Refresh, "Check update", when {
+                    !BuildConfig.REZ_UPDATES -> "Test build \u2022 updates disabled"
                     checking -> "Checking\u2026"
                     update != null -> "Version ${update.version} is available"
                     else -> "Look for a new version"
                 }, {
                     /* 1.4.1 fix: only open the update screen when there is a newer version */
-                    if (!checking) {
+                    if (!BuildConfig.REZ_UPDATES) {
+                        /* rezTest build: the release APK is another package, never offer it */
+                        RezSnack.show("Test build \u2022 updates disabled")
+                    } else if (!checking) {
                         checking = true
                         scope.launch {
                             try {

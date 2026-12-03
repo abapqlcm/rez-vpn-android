@@ -13,6 +13,9 @@ android {
         versionCode 142
         versionName "1.4.2"
 
+        // REZ VPN: in-app updater (GitHub Releases); off in the rezTest build
+        buildConfigField "boolean", "REZ_UPDATES", "true"
+
         externalNativeBuild {
             ndkBuild {
                 arguments '-j' + Runtime.runtime.availableProcessors()
@@ -76,6 +79,19 @@ android {
         releaseTest {
             initWith release
             signingConfig = signingConfigs.debug
+        }
+        // REZ VPN: side-by-side test build ("REZ VPN Test", com.rez.vpn.test):
+        // release code with its own package so it installs next to the
+        // released app; the in-app updater is disabled (the release APK has a
+        // different package and could not install over it). Label overrides
+        // live in src/rezTest/res. Built unsigned unless the release key is
+        // available, then signed offline.
+        rezTest {
+            initWith release
+            applicationIdSuffix ".test"
+            versionNameSuffix "-test"
+            matchingFallbacks = ['release']
+            buildConfigField "boolean", "REZ_UPDATES", "false"
         }
     }
     compileOptions {

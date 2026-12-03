@@ -1,6 +1,6 @@
 # REZ VPN: build the APK (Kotlin/Compose UI + native strongSwan charon)
 # Based on strongSwan's upstream Android CI (NDK + OpenSSL build via scripts/test.sh).
-# Branch pushes build the debug APK.  Tag pushes (v*) build the release APK:
+# Branch pushes build the debug APK and the side-by-side test APK (rezTest).  Tag pushes (v*) build the release APK:
 # signed with the stable REZ release key when the REZ_KEYSTORE_* repo secrets
 # exist (then published as rez-vpn.apk on a GitHub Release), otherwise
 # uploaded unsigned as an artifact to be signed with the release key offline.
@@ -51,7 +51,7 @@ jobs:
       CCACHE_MAXSIZE: 400M
       # since the NDK might be newly installed, we have to use this to avoid cache misses
       CCACHE_COMPILERCHECK: content
-      ANDROID_GRADLE_TASKS: ${{ startsWith(github.ref, 'refs/tags/v') && 'assembleRelease' || 'assembleDebug' }}
+      ANDROID_GRADLE_TASKS: ${{ startsWith(github.ref, 'refs/tags/v') && 'assembleRelease' || 'assembleDebug assembleRezTest' }}
       REZ_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '' }}
       ANDROID_GRADLE_ARGS: --stacktrace
     steps:
@@ -127,6 +127,14 @@ jobs:
         with:
           name: rez-vpn-debug-apk
           path: src/frontends/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      # side-by-side test build (com.rez.vpn.test, "REZ VPN Test"), unsigned:
+      # signed offline with the REZ key so test builds update over each other
+      - uses: actions/upload-artifact@v6
+        if: env.REZ_RELEASE != '1'
+        with:
+          name: rez-vpn-test-apk-unsigned
+          path: src/frontends/android/app/build/outputs/apk/rezTest/*.apk
           if-no-files-found: error
       - name: Publish GitHub Release (signed rez-vpn.apk)
         if: env.REZ_RELEASE == '1' && env.REZ_KEYSTORE_FILE != ''

@@ -219,13 +219,15 @@ fun RezApp() {
     var offer by remember { mutableStateOf<ReleaseInfo?>(null) }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(Unit) {
-        Updates.schedule(context)
+        /* rezTest build: no update checks (the release APK is another package) */
+        if (BuildConfig.REZ_UPDATES) Updates.schedule(context)
         if (android.os.Build.VERSION.SDK_INT >= 33 && !Updates.askedNotifications(context) &&
             androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
             Updates.markAskedNotifications(context)
             notifLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
+        if (!BuildConfig.REZ_UPDATES) return@LaunchedEffect
         val info = runCatching { Updates.fetchLatest() }.getOrNull()
         if (info != null && Updates.isNewer(info.version) && Updates.lastAnnounced(context) != info.version) offer = info
     }
