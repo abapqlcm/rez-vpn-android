@@ -10,8 +10,8 @@ android {
         minSdkVersion 24
         targetSdkVersion 36
 
-        versionCode 143
-        versionName "1.4.3"
+        versionCode 144
+        versionName "1.4.4"
 
         // REZ VPN: in-app updater (GitHub Releases); off in the rezTest build
         buildConfigField "boolean", "REZ_UPDATES", "true"

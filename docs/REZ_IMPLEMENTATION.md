@@ -321,3 +321,15 @@ type, remote, local, optional proposals, dns-servers, split-tunneling, ... and R
   uploads `rez-vpn-release-unsigned-apk`, which is signed offline with the same key and attached to the Release.
 - Release builds are not shrunk (no R8), so they run the same code as the tested debug builds.
 - Stable download link: https://github.com/abapqlcm/rez-vpn-android/releases/latest/download/rez-vpn.apk
+
+## v1.4.4: security backports (2026-12-09)
+Native core = upstream master b5f17f2 (6.1.0 + 1 commit). Minimal backports from upstream 6.2.0, no full merge,
+no UI or build changes (R8 stays off):
+- CVE-2026-132811: no EAP credentials to a server whose IKE_AUTH response lacks AUTH (upstream d4654ad352).
+- CVE-2026-132812: CRLs from CERT payloads ignored by default (`charon.accept_crls`), newest CRL/OCSP wins,
+  cert-cache keeps newer entries (upstream 6.1.0 advisory patch = 7ef4816714 + e70dd65a9c + b7ec6aaeeb without the
+  fetch-limit refactoring 5ef852efc0 it depends on).
+- CVE-2026-132817: INFORMATIONAL requests on unestablished IKE SAs rejected (upstream 084e1cdab8).
+- CVE-2026-132818: RSA public key parameter limits, incl. the openssl plugin used on Android (upstream 523a8ce9f4).
+- CVE-2026-132820: ASN.1 OID prefixes of known OIDs rejected (upstream 97c331fab7).
+- 3DES and SHA-1 removed from the default IKE/ESP proposals (upstream edfdf9c790); the REZ server offers neither.
