@@ -89,6 +89,13 @@
             android:launchMode="singleTop"
             android:theme="@style/RezTheme" />
         <receiver
+            android:name=".rez.update.UpdateCleanupReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <receiver
             android:name=".rez.RezWidget"
             android:label="REZ VPN"
             android:exported="true">

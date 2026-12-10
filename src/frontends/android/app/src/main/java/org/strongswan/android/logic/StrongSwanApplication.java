@@ -99,6 +99,9 @@ public class StrongSwanApplication extends Application
 
 		/* REZ VPN: observe the VPN state for the new UI (stats, session history) */
 		org.strongswan.android.rez.data.VpnRepository.init(this);
+
+		/* REZ VPN: drop downloaded update APKs that are already installed */
+		org.strongswan.android.rez.update.UpdateCache.cleanupAsync(this);
 	}
 
 	private void reloadManagedConfigurationAndNotifyListeners()
