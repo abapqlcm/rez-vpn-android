@@ -203,35 +203,25 @@ private fun Header(texts: StatusTexts, conn: ConnState, onOpenSettings: () -> Un
 }
 
 /**
- * REZ shield logo (the panel's shield + keyhole, recoloured cyan -> teal) with
- * a very subtle breathing glow
+ * REZ crowned "R" logo with a very subtle breathing glow behind it
  */
 @Composable
 fun Logo(size: Float = 30f) {
     val inf = rememberInfiniteTransition(label = "logo")
     val glow by inf.animateFloat(0.55f, 0.85f, infiniteRepeatable(tween(3200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "glow")
-    val sw = if (size >= 40f) 1.5f else 1.6f
-    Canvas(Modifier.size(size.dp)) {
-        val s = this.size.minDimension / 24f
-        val ox = (this.size.width - 24f * s) / 2f
-        val oy = (this.size.height - 24f * s) / 2f
-        val grad = Brush.linearGradient(
-            listOf(Color(0xFF8EEAFF), Color(0xFF2FF0C0)),
-            start = Offset(ox + 4f * s, oy + 2f * s), end = Offset(ox + 20f * s, oy + 22f * s)
-        )
-        /* soft glow behind the mark */
-        drawCircle(
-            Brush.radialGradient(listOf(RezColors.Cyan.copy(alpha = 0.30f * glow), Color.Transparent), Offset(ox + 12f * s, oy + 11f * s), 13f * s),
-            13f * s, Offset(ox + 12f * s, oy + 11f * s)
-        )
-        translate(ox, oy) {
-            scale(s, s, pivot = Offset.Zero) {
-                drawPath(ShieldPaths.shield, RezColors.Cyan.copy(alpha = 0.18f * glow), style = Stroke(sw * 2.6f, join = StrokeJoin.Round))
-                drawPath(ShieldPaths.shield, grad, style = Stroke(sw, join = StrokeJoin.Round))
-                drawCircle(grad, 2.2f, Offset(12f, 10f), style = Stroke(sw))
-                drawPath(ShieldPaths.keyhole, Color(0xFF8EEAFF))
-            }
+    Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.matchParentSize()) {
+            val r = this.size.minDimension * 0.55f
+            drawCircle(
+                Brush.radialGradient(listOf(RezColors.Cyan.copy(alpha = 0.28f * glow), Color.Transparent), center, r),
+                r, center
+            )
         }
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(org.strongswan.android.R.drawable.rez_logo),
+            contentDescription = "REZ",
+            modifier = Modifier.matchParentSize()
+        )
     }
 }
 
